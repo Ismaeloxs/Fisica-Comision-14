@@ -1,6 +1,6 @@
 {
   "_version": 1,
-  "_generado": "2026-11-20T17:55:39",
+  "_generado": "2026-11-27T22:27:52",
   "_nota": "Generado por src/agente/angulos_agente.py. NO editar a mano: volver a correr el script. Angulos aparentes en la imagen, en grados.",
   "condiciones": {
     "4libros": {
@@ -78,17 +78,18 @@
       "theta_c_grupo3_grados": 16.317053994658067,
       "sigma_grupo3_grados": 0.1476473005075889,
       "fuente": "agente",
-      "theta_c_grados": 12.98636,
-      "sigma_grados": 0.27107922568872755,
-      "dispersion_grados": 0.6061515759280021,
+      "criterio": "deslizamiento (> 1 cm/s)",
+      "theta_c_grados": 13.027199999999999,
+      "sigma_grados": 0.26456373712207787,
+      "dispersion_grados": 0.5915825005863508,
       "n": 5,
-      "mu_e": 0.23061745320963187,
+      "mu_e": 0.23136827867237136,
       "por_video": {
-        "Tapa Angulo Critico Video1.mp4": 13.629,
-        "Tapa Angulo Critico Video2.mp4": 13.1826,
-        "Tapa Angulo Critico Video3.mp4": 12.5521,
-        "Tapa Angulo Critico Video4.mp4": 13.3955,
-        "Tapa Angulo Critico Video5.mp4": 12.1726
+        "Tapa Angulo Critico Video1.mp4": 13.6397,
+        "Tapa Angulo Critico Video2.mp4": 13.2556,
+        "Tapa Angulo Critico Video3.mp4": 12.5602,
+        "Tapa Angulo Critico Video4.mp4": 13.4253,
+        "Tapa Angulo Critico Video5.mp4": 12.2552
       },
       "fallas": {}
     },
@@ -96,38 +97,38 @@
       "theta_c_grupo3_grados": 14.195904848709821,
       "sigma_grupo3_grados": 0.14488523195896721,
       "fuente": "agente",
-      "fallas": {},
       "criterio": "corrimiento (> 0.3 cm)",
-      "theta_c_grados": 12.6054,
-      "sigma_grados": 0.33200687794080413,
-      "dispersion_grados": 0.7423899480731135,
+      "theta_c_grados": 12.61006,
+      "sigma_grados": 0.3326434767134325,
+      "dispersion_grados": 0.7438134262031034,
       "n": 5,
-      "mu_e": 0.22362544176621044,
+      "mu_e": 0.2237108429581399,
       "por_video": {
-        "Esponja Angulo Critico Video1.mp4": 13.3963,
-        "Esponja Angulo Critico Video2.mp4": 12.9794,
-        "Esponja Angulo Critico Video3.mp4": 12.6002,
-        "Esponja Angulo Critico Video4.mp4": 12.6447,
-        "Esponja Angulo Critico Video5.mp4": 11.4064
-      }
+        "Esponja Angulo Critico Video1.mp4": 13.4072,
+        "Esponja Angulo Critico Video2.mp4": 12.9659,
+        "Esponja Angulo Critico Video3.mp4": 12.6266,
+        "Esponja Angulo Critico Video4.mp4": 12.6445,
+        "Esponja Angulo Critico Video5.mp4": 11.4061
+      },
+      "fallas": {}
     },
     "jabon": {
       "theta_c_grupo3_grados": 17.887129874615137,
       "sigma_grupo3_grados": 0.14995655498102164,
       "fuente": "agente",
       "criterio": "corrimiento (> 0.3 cm) + deslizamiento (> 1 cm/s)",
-      "theta_c_grados": 12.871,
-      "sigma_grados": 0.5361794506817034,
-      "dispersion_grados": 1.3133660647359513,
+      "theta_c_grados": 12.874916666666666,
+      "sigma_grados": 0.5346900076472143,
+      "dispersion_grados": 1.3097176893005102,
       "n": 6,
-      "mu_e": 0.22849794054991127,
+      "mu_e": 0.22856986950129096,
       "por_video": {
-        "Jabon Angulo Critico Video1.mp4": 14.918,
-        "Jabon Angulo Critico Video2.mp4": 13.3296,
-        "Jabon Angulo Critico Video3.mp4": 11.9673,
-        "Jabon Angulo Critico Video4.mp4": 11.0359,
-        "Jabon Angulo Critico Video5.mp4": 12.908,
-        "Jabon Angulo Critico Video6.mp4": 13.0672
+        "Jabon Angulo Critico Video1.mp4": 14.916,
+        "Jabon Angulo Critico Video2.mp4": 13.348,
+        "Jabon Angulo Critico Video3.mp4": 11.9664,
+        "Jabon Angulo Critico Video4.mp4": 11.0514,
+        "Jabon Angulo Critico Video5.mp4": 12.9044,
+        "Jabon Angulo Critico Video6.mp4": 13.0633
       },
       "fallas": {}
     }

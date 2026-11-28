@@ -21,7 +21,7 @@ del montaje manual del ángulo crítico), no porque todos los cuerpos rueden.
 | Pieza | v1 | v2 (ahora) | Dónde |
 |---|---|---|---|
 | Seguimiento del **jabón** | ❌ Roto (0/5 en 3 libros, 3 aceleraciones negativas en 4 libros) | ✅ **15/15 videos con libros** (100 % cobertura en 2 y 3 libros; 6 % dispersión en 3 libros) | [`tracking.py`](src/agente/tracking.py) |
-| Videos de **ángulo crítico** | ❌ Fallaban todos en calibración | ✅ **16/16 medidos** (tapa, esponja y jabón) | [`angulo_critico.py`](src/agente/angulo_critico.py) |
+| Videos de **ángulo crítico** | ❌ Fallaban todos en calibración | ✅ **16/16 medidos** (tapa, esponja y jabón) | [`angulos_agente.py`](src/agente/angulos_agente.py) |
 | **Ángulos del agente** cacheados | ❌ Solo se usaban los de la regla (Grupo 3) | ✅ Calculados una vez y guardados en JSON; selector `agente` / `laboratorio` en consola y visor | [`angulos_agente.py`](src/agente/angulos_agente.py), [`datos/agente/angulos.json`](datos/agente/angulos.json) |
 | Exportación de tabla `(t, x, y, σ, s, v, a)` | ❌ Solo resumen JSON en consola | ✅ CSV automático por corrida en `resultados/series/` | [`medir.py`](src/agente/medir.py), [`visor.py`](src/agente/visor.py) |
 | Interfaz gráfica (`visor.py`) | ❌ No existía en v1 | ✅ Con selector de fuente de ángulos, gráficos crudo vs. filtrado, overlay de trayectoria y lote | [`visor.py`](src/agente/visor.py) |

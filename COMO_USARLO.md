@@ -40,8 +40,7 @@ Cada módulo hace una cosa y se puede leer solo:
 |---|---|
 | [`inventario.py`](src/agente/inventario.py) | Sondea los 61 videos: resolución, fps y si el framerate es real o variable (VFR). Se corre una vez. |
 | [`referencia.py`](src/agente/referencia.py) | Lee las mediciones a mano del Grupo 3 (`laboratorio.json`) y deriva ángulos y μ estático, propagando incertezas. |
-| [`angulo_critico.py`](src/agente/angulo_critico.py) | Analiza los videos de **ángulo crítico** (donde la rampa se levanta a mano): mide θ(t) cuadro a cuadro, detecta el arranque y compara contra el Grupo 3. También trae `--validar` para contrastar el ángulo en imagen contra la regla. |
-| [`angulos_agente.py`](src/agente/angulos_agente.py) | Calcula **una sola vez** todos los ángulos medidos por el agente (2, 3 y 4 libros + ángulo crítico de los 3 objetos) y los guarda en `datos/agente/angulos.json` para no recalcularlos en cada corrida. |
+| [`angulos_agente.py`](src/agente/angulos_agente.py) | Calcula **una sola vez** todos los ángulos medidos por el agente (2, 3 y 4 libros + ángulo crítico de los 3 objetos), los valida contra la regla y los guarda en `datos/agente/angulos.json` para no recalcularlos en cada corrida. |
 | [`calibracion.py`](src/agente/calibracion.py) | Del papel rosa de 7,5 cm saca la escala px/cm y el eje de la rampa para proyectar la trayectoria. |
 | [`tracking.py`](src/agente/tracking.py) | Sigue el objeto por color (tapa, esponja y jabón), proyecta la trayectoria sobre el eje y recorta la ventana donde realmente desliza. |
 | [`cinematica.py`](src/agente/cinematica.py) | Ajusta s(t) por cuadrados mínimos (aceleración con error) y calcula v(t) y a(t) por diferencias finitas, crudas y filtradas (Savitzky-Golay). |
@@ -154,34 +153,27 @@ la lista, uno por uno, mostrando el avance abajo.
 Un video que falla no corta nada: sale un cartel con el motivo, y dentro de un
 lote queda como fila roja mientras el resto sigue.
 
-### Ver los ángulos guardados del agente (o recalcularlos)
+### Ver los ángulos guardados del agente (o recalcularlos / validarlos)
 
 El archivo [`datos/agente/angulos.json`](datos/agente/angulos.json) ya viene
 generado en el repo para que nadie tenga que esperar varios minutos. Para ver
-lo guardado:
+lo guardado o validar contra la regla:
 
 ```bash
 python src/agente/angulos_agente.py --ver
+python src/agente/angulos_agente.py --validar
 ```
 
-Solo si cambian los videos o el detector hace falta regenerarlo:
+Solo si cambian los videos o el detector hace falta regenerarlo (también guarda
+un `.csv` y un `.png` por cada corrida de ángulo crítico en
+`resultados/angulo_critico/`):
 
 ```bash
 python src/agente/angulos_agente.py                 # recalcula libros + críticos
 python src/agente/angulos_agente.py --solo-libros   # solo 2/3/4 libros (~1 min)
 python src/agente/angulos_agente.py --solo-criticos # solo ángulos críticos (~5 min)
-```
-
-### Analizar los videos de ángulo crítico y validar la geometría
-
-Los videos de `Angulo Critico` no pasan por `medir.py` (porque la rampa gira
-durante toda la toma). Se analizan con su propio script, que guarda un `.csv`,
-un `.png` por video y el `resumen.json` en `resultados/angulo_critico/`:
-
-```bash
-python src/agente/angulo_critico.py                 # todos los de ángulo crítico
-python src/agente/angulo_critico.py --objeto jabon  # solo un objeto
-python src/agente/angulo_critico.py --validar       # compara ángulo en imagen vs regla (2/3/4 libros)
+python src/agente/angulos_agente.py --objeto jabon  # recalcula crítico de un objeto
+python src/agente/angulos_agente.py --video "Tapa Angulo Critico Video1.mp4"
 ```
 
 ### Ver los datos del laboratorio (Grupo 3)
@@ -321,10 +313,10 @@ del CSV exportado (`-> CSV serie temporal: resultados/series/...csv`).
 | Medidas manuales del laboratorio (alturas, masas, hipotenusa, σ) | [`datos/referencia/laboratorio.json`](datos/referencia/laboratorio.json) | Único lugar donde se tocan. Los ángulos del Grupo 3 se **derivan**, no se escriben a mano. |
 | Ángulos medidos por el agente (caché) | [`datos/agente/angulos.json`](datos/agente/angulos.json) | Generado por `angulos_agente.py`. No editar a mano: volver a correr el script. |
 | Fuente de ángulos por defecto (`agente` o `laboratorio`) | `FUENTE_ANGULOS_DEFAULT` en [`medir.py`](src/agente/medir.py) | También se puede cambiar en cada corrida con `--angulos` o desde el desplegable de `visor.py`. |
-| Rangos HSV de cada objeto | `PERFILES` en [`tracking.py`](src/agente/tracking.py) y `OBJETOS_HSV` en [`angulo_critico.py`](src/agente/angulo_critico.py) | Incluye el rango calibrado del jabón `(14, 95, 105) → (21, 157, 246)`, que separa el jabón de la pared y del canto de madera. |
+| Rangos HSV de cada objeto | `PERFILES` en [`tracking.py`](src/agente/tracking.py) y `OBJETOS_HSV` en [`angulos_agente.py`](src/agente/angulos_agente.py) | Incluye el rango calibrado del jabón `(14, 95, 105) → (21, 157, 246)`, que separa el jabón de la pared y del canto de madera. |
 | Color y tamaño del papel de calibración | `HSV_ROSA_*`, `LARGO_PAPEL_CM` en [`calibracion.py`](src/agente/calibracion.py) | |
 | Carpetas donde se buscan los videos | `CARPETAS_POSIBLES` en [`inventario.py`](src/agente/inventario.py) | Se usa la primera que exista. `--carpeta` la pisa. Ver §3. |
-| fps | `FPS = 120.0` en [`medir.py`](src/agente/medir.py) y [`angulo_critico.py`](src/agente/angulo_critico.py) | Vale porque los 61 videos son CFR a 120 fps. |
+| fps | `FPS = 120.0` en [`medir.py`](src/agente/medir.py) y [`angulos_agente.py`](src/agente/angulos_agente.py) | Vale porque los 61 videos son CFR a 120 fps. |
 | Gravedad | `G = 9.81` en [`fisica.py`](src/agente/fisica.py) | |
 
 ---
@@ -336,7 +328,7 @@ del CSV exportado (`-> CSV serie temporal: resultados/series/...csv`).
 | `No existe la carpeta: ...` | No hay videos en ninguna de las carpetas conocidas, o el `--carpeta` que pasaste apunta a donde no hay. Ver §3. |
 | `No existe: <ruta>` | El nombre del video está mal escrito. Las mayúsculas y los espacios cuentan. |
 | `Nombre no interpretable: ...` | El archivo no sigue la convención de nombres. Ver §3. |
-| `No se encontro el papel rosa de calibracion` | Pasa si pasás un video de **ángulo crítico** por `medir.py`: en esos videos la rampa arranca casi horizontal y el papel queda más abajo del corte superior. Esos videos se miden con `angulo_critico.py` / `angulos_agente.py`. |
+| `No se encontro el papel rosa de calibracion` | Pasa si pasás un video de **ángulo crítico** por `medir.py`: en esos videos la rampa arranca casi horizontal y el papel queda más abajo del corte superior. Esos videos se miden con `angulos_agente.py`. |
 | `Cobertura del tracker demasiado baja (NN%)` | El perfil de color no separó el objeto en al menos la mitad de los cuadros. Con el rango nuevo del jabón ya no ocurre en ninguno de los 45 videos con libros. |
 
 En la ventana estos mismos errores salen en un cartel y no cortan la
