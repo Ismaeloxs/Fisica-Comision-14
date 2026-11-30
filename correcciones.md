@@ -183,6 +183,31 @@ comprueba que las dos fuentes dan ángulos distintos y que cada agregado declara
 de dónde salió el suyo. Y `lote.py` ganó `--angulos`, para poder generar las dos
 columnas de la tabla de `hallazgos.md` sin editar código.
 
+### Un efecto lateral que conviene tener presente
+
+El control `_chequear_angulo()` de `medir.py` compara el ángulo del papel rosa en
+la imagen (por PCA de la mancha) contra el θ que se usa para la física. Como
+ahora ese θ depende de `--angulos`, **el control cambia de significado** según
+la fuente:
+
+```
+--angulos laboratorio:  31,14° en imagen  vs  34,35° de referencia  (−3,21°)
+--angulos agente:       31,14° en imagen  vs  32,60° de referencia  (−1,46°)
+```
+
+Con `laboratorio` es lo que era: un control de la imagen contra la medición de
+la regla. Con `agente` las dos cantidades salen de la imagen (una del papel
+rosa, la otra del canto de madera), así que ya no controla contra el
+laboratorio, sino la **consistencia interna entre dos rasgos distintos del mismo
+cuadro**.
+
+Las dos versiones son útiles, pero son preguntas distintas. Y de paso el número
+es informativo: la discrepancia baja de 3,2° a 1,5°, o sea que el eje del papel
+coincide bastante mejor con el canto de la rampa que con el ángulo derivado de
+la altura de los libros. Es evidencia independiente, por un camino que no
+comparte nada con el de `angulos_agente.py`, de que el θ del agente describe
+mejor lo que hay en el video.
+
 ---
 
 ## 3. El framerate estaba hardcodeado en dos lugares

@@ -203,13 +203,23 @@ def test_las_corridas_descartadas_dicen_el_motivo() -> None:
 
 
 @pytest.mark.amarillo
-def test_el_jabon_sigue_sin_datos_confiables() -> None:
-    """Limitacion conocida y documentada. Si este test falla es buena noticia:
-    quiere decir que se arreglo el tracker y hay que actualizar hallazgos.md."""
+def test_el_jabon_ya_mide_en_las_tres_condiciones_con_libros() -> None:
+    """Antes este test afirmaba lo contrario ("el jabon sigue sin datos
+    confiables"), como limitacion de la v1. Se arreglo recalibrando su rango
+    HSV con el muestreo del otro grupo ([14,95,105] -> [21,157,246]) y
+    hallazgos.md v2 ya lo documenta: 15/15 videos con libros.
+
+    El test viejo seguia pasando solo porque el resultados/global.json del
+    working tree era de la v1. Se da vuelta para que afirme el hecho actual y
+    avise si se rompe de nuevo."""
     r = H.resumen_por_condicion("jabon")
-    con_datos = [c for c in r["condiciones"] if c["aceleracion_m_s2"]]
-    assert not con_datos, (
-        "el jabon ahora mide: actualizar hallazgos.md y el prompt de sistema"
+    con_libros = [
+        c for c in r["condiciones"]
+        if c["condicion"] != "angulo critico" and c["aceleracion_m_s2"]
+    ]
+    assert len(con_libros) == 3, (
+        "el jabon tiene que medir en 2, 3 y 4 libros. Si no, se rompio el 
+        tracker o el cache esta viejo: correr lote.py"
     )
 
 

@@ -121,13 +121,24 @@ class Corrida:
 
 
 def angulos_para(
-    ref, archivo: str, objeto: str, condicion: str, fuente: str = FUENTE_ANGULOS_DEFAULT
+    ref,
+    archivo: str | None,
+    objeto: str,
+    condicion: str,
+    fuente: str = FUENTE_ANGULOS_DEFAULT,
 ) -> tuple[Any, str, Any, str]:
-    """(theta, de donde salio, mu_e, de donde salio) para una corrida.
+    """(theta, de donde salio, mu_e, de donde salio).
 
     Con fuente="agente" usa lo guardado por angulos_agente.py; lo que no este
-    (archivo sin generar, jabon, angulo critico) cae a laboratorio.json y la
+    (archivo sin generar, angulo critico) cae a laboratorio.json y la
     descripcion lo dice.
+
+    archivo = None pide el angulo PROMEDIO de la condicion en vez del de un
+    video. Es lo que corresponde al agregar sobre repeticiones: con la fuente
+    "agente" el theta se mide por video y los de un mismo grupo difieren de
+    verdad (en tapa 4libros van de 31,70 a 33,28 grados), asi que tomar el de
+    una corrida cualquiera como angulo del grupo corre su mu hasta 0,035, del
+    orden de su propia barra de error.
     """
     lab_theta = (
         ref.angulo_rad(CONDICION_A_ANGULO[condicion]) if condicion in CONDICION_A_ANGULO else None
@@ -146,9 +157,17 @@ def angulos_para(
 
     theta, desc_theta = lab_theta, desc_lab_theta
     if lab_theta is not None:
-        t_ag = ag.angulo_rad(archivo, condicion)
+        if archivo is None:
+            t_ag = ag.angulo_condicion_rad(condicion)
+            d_ag = ag.descripcion_angulo_condicion
+        else:
+            t_ag = ag.angulo_rad(archivo, condicion)
+            d_ag = None
         if t_ag is not None:
-            theta, desc_theta = t_ag, ag.descripcion_angulo(archivo, condicion)
+            theta = t_ag
+            desc_theta = (
+                d_ag(condicion) if d_ag else ag.descripcion_angulo(archivo, condicion)
+            )
         else:
             desc_theta += " [el agente no tiene esta condicion]"
 

@@ -8,6 +8,7 @@ videos, porque lo que importa es la regla y no la medicion.
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 
 import pytest
@@ -189,6 +190,29 @@ def test_el_angulo_critico_se_marca_no_aplica_y_no_como_falla() -> None:
     assert c["no_aplica"], "sin explicacion de por que no aplica"
     assert c["archivos_descartados"] == [], "no deberia reportar descartes"
     assert c["aceleracion_media"] is None
+
+
+@pytest.mark.verde
+def test_el_angulo_del_agregado_es_el_promedio_no_el_de_una_corrida() -> None:
+    """Con la fuente "agente" el theta se mide por video, asi que las corridas
+    de un mismo grupo tienen thetas distintos. El agregado tiene que usar el
+    PROMEDIO de la condicion y no el de una fila cualquiera: elegir una
+    arbitraria corre el mu del grupo del orden de su propia barra de error."""
+    import angulos_agente
+
+    ag = angulos_agente.cargar()
+    if ag is None:
+        pytest.skip("no hay datos/agente/angulos.json")
+
+    g = lote.agregar(lote_de(5), fuente_angulos="agente")
+    c = next(c for c in g["condiciones"] if c["condicion"] == "4libros")
+
+    esperado = ag.angulo_condicion_rad("4libros")
+    assert esperado is not None
+    assert c["angulo_grados"][0] == pytest.approx(math.degrees(esperado.n), abs=1e-6)
+    # y lo dice: la descripcion habla de promedio, no de "este video"
+    assert "promedio" in c["fuente_theta"]
+    assert "este video" not in c["fuente_theta"]
 
 
 @pytest.mark.rojo

@@ -128,6 +128,22 @@ class AngulosAgente:
         valor = propio if propio is not None else cond["theta_grados"]
         return ufloat(math.radians(valor), sigma)
 
+    def angulo_condicion_rad(self, condicion: str) -> Variable | None:
+        """Angulo del plano PROMEDIO de una condicion, sin mirar ningun video.
+
+        Es el que corresponde cuando se agrega sobre repeticiones. El de
+        angulo_rad() es el de UN video, y con la fuente "agente" esos difieren
+        de verdad: en tapa 4libros van de 31,70 a 33,28 grados. Usar el de una
+        corrida cualquiera como angulo del grupo corre el mu del grupo hasta
+        0,035, que es del orden de su propia barra de error.
+        """
+        cond = self.datos.get("condiciones", {}).get(condicion)
+        if not cond:
+            return None
+        return ufloat(
+            math.radians(cond["theta_grados"]), math.radians(cond["sigma_grados"])
+        )
+
     def descripcion_angulo(self, archivo: str, condicion: str) -> str:
         cond = self.datos["condiciones"][condicion]
         if archivo in cond.get("por_video", {}):
@@ -136,6 +152,13 @@ class AngulosAgente:
                 f"(sigma = dispersion entre {cond['n']} videos de {condicion})"
             )
         return f"agente: promedio de {cond['n']} videos de {condicion} (este video no se midio)"
+
+    def descripcion_angulo_condicion(self, condicion: str) -> str:
+        cond = self.datos["condiciones"][condicion]
+        return (
+            f"agente: canto de la rampa, promedio de los {cond['n']} videos de "
+            f"{condicion} (sigma = dispersion entre ellos)"
+        )
 
     def mu_estatico(self, objeto: str) -> Variable | None:
         """mu_e = tan(theta_c) medido por el agente, o None si no lo mide."""

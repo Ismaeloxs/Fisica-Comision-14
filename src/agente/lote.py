@@ -140,13 +140,20 @@ def agregar(
             entrada["dispersion_relativa"] = desvio / media if media else None
 
             if condicion in CONDICION_A_ANGULO:
-                # El theta tiene que ser el mismo con el que se midio cada fila,
-                # no el del laboratorio por defecto: si no, el mu del agregado
-                # no se deriva de los datos que estan a su lado. Las filas de un
-                # grupo comparten objeto y condicion, asi que alcanza con
-                # preguntar por la primera.
+                # El theta tiene que salir de la MISMA fuente con la que se
+                # midio cada fila: si no, el mu del agregado no se deriva de los
+                # datos que estan a su lado.
+                #
+                # Y se pide con archivo=None, o sea el angulo promedio de la
+                # condicion, no el de una corrida. Con la fuente "agente" el
+                # theta se mide por video y los de un grupo difieren de verdad
+                # (en tapa 4libros van de 31,70 a 33,28 grados): tomar el de la
+                # primera fila como angulo del grupo seria elegir uno arbitrario
+                # y correr el mu del grupo hasta 0,035, del orden de su barra de
+                # error. Con "laboratorio" da lo mismo, porque ahi todas las
+                # corridas de una condicion comparten el angulo.
                 theta, fuente_theta, _, _ = angulos_para(
-                    ref, buenas[0]["archivo"], objeto, condicion, fuente_angulos
+                    ref, None, objeto, condicion, fuente_angulos
                 )
                 a = ufloat(media, desvio / math.sqrt(len(buenas)))
 
