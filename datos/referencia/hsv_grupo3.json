@@ -71,6 +71,82 @@
       "area_max": 40000,
       "nota": "EL DIFICIL: crema palido sobre pared blanca y regla de madera, que caen en el mismo tono (H~14-21). El rango es estrecho en S (95-157), que es justamente lo que lo distingue del fondo, pero deja poco margen: por eso la cobertura se cae al 57-65% en los angulos chicos.",
       "_area_medida": "El jabon mide ~8600-9400 px de silueta. OJO: este rango tambien matchea la regla de madera y la pared. Corrido sobre un video de la tapa da 100% de cobertura siguiendo un objeto QUIETO del fondo, asi que la cobertura alta no prueba que el seguimiento sea del objeto correcto."
+    },
+    "rampa_madera": {
+      "uso": "angulo_critico",
+      "lower": [
+        5,
+        110,
+        60
+      ],
+      "upper": [
+        20,
+        255,
+        112
+      ],
+      "area_min": 1500,
+      "nota": "Canto de madera de la rampa, de donde sale su inclinacion cuadro a cuadro. La mano que la levanta tiene un tono parecido (H 5-10) pero es mas clara (V 114-150): el tope de V = 112 la deja afuera. La tabla oscura de abajo a la izquierda tiene V ~40 y queda debajo del piso."
+    },
+    "papel_rosa_critico": {
+      "uso": "angulo_critico",
+      "lower": [
+        150,
+        80,
+        100
+      ],
+      "upper": [
+        179,
+        255,
+        255
+      ],
+      "area_min": 400,
+      "nota": "El mismo papel de 7,5 cm que en las corridas con libros, pero con un rango mas amplio porque en estos videos la rampa gira y el papel cambia de orientacion e iluminacion. Da la escala px/cm y el origen desde el que se mide d(t)."
+    },
+    "tapa_critico": {
+      "uso": "angulo_critico",
+      "lower": [
+        98,
+        180,
+        90
+      ],
+      "upper": [
+        118,
+        255,
+        255
+      ],
+      "area_min": 250,
+      "nota": "Tapita azul. S y V altos la separan de cualquier otra cosa azul mate. Mas angosto en H que el perfil de seguimiento porque aca no hace falta tolerar el desenfoque de movimiento: el objeto esta casi quieto."
+    },
+    "esponja_critico": {
+      "uso": "angulo_critico",
+      "lower": [
+        17,
+        120,
+        140
+      ],
+      "upper": [
+        30,
+        255,
+        255
+      ],
+      "area_min": 250,
+      "nota": "Amarillo de la esponja (S~180, V~190). OJO: este rango es SANO (H 17-30), al contrario del perfil 'esponja' de seguimiento, que el Grupo 3 paso degenerado (H 4-148). No se unificaron a proposito: el de seguimiento se deja como lo entregaron, con su aviso, y este es nuestra medicion."
+    },
+    "jabon_critico": {
+      "uso": "angulo_critico",
+      "lower": [
+        14,
+        95,
+        105
+      ],
+      "upper": [
+        21,
+        157,
+        246
+      ],
+      "area_min": 250,
+      "nota": "Coincide con el perfil 'jabon' de seguimiento porque ese ya habia sido recalibrado con este mismo muestreo. Se deja como entrada propia igual: que hoy sean iguales es un hecho, no una regla, y si se recalibra uno no deberia arrastrar al otro."
     }
-  }
+  },
+  "_fuente_angulo_critico": "Los perfiles con uso='angulo_critico' NO son del Grupo 3: los medimos nosotros sobre cuadros de los videos de angulo critico, donde la escena es otra (la rampa se levanta a mano, cambia la iluminacion y el objeto esta quieto). Por eso sus rangos no coinciden con los de uso='seguimiento' para el mismo objeto, y eso es correcto: son dos mediciones distintas, no una copia desincronizada. Antes vivian hardcodeados en angulos_agente.py, contra la regla de que los rangos de color son dato y no codigo."
 }

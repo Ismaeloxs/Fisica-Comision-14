@@ -47,8 +47,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-RAIZ = Path(__file__).resolve().parents[2]
-ARCHIVO_PERFILES = RAIZ / "datos" / "referencia" / "hsv_grupo3.json"
+from calidad import MIN_PUNTOS_AJUSTE
+from rutas import ARCHIVO_PERFILES
 
 # Un rango de tono mas ancho que esto ya no discrimina por color: sobre los
 # 180 grados de H de OpenCV, 90 es media rueda.
@@ -63,7 +63,11 @@ class PerfilColor:
     hsv_min: tuple[int, int, int]
     hsv_max: tuple[int, int, int]
     area_min: int
-    area_max: int
+    # Sin tope: los perfiles de angulo critico solo necesitan descartar manchas
+    # chicas (ruido), porque ahi el objeto esta quieto y no se deforma al
+    # moverse. En los perfiles de seguimiento el tope SI importa, porque separa
+    # al cuerpo de un libro entero o de la pared.
+    area_max: int = 10**9
     uso: str = "seguimiento"
     nota: str = ""
     sospechoso: bool = False
@@ -110,7 +114,7 @@ def cargar_perfiles(archivo: Path | None = None) -> dict[str, PerfilColor]:
             hsv_min=tuple(p["lower"]),
             hsv_max=tuple(p["upper"]),
             area_min=int(p["area_min"]),
-            area_max=int(p["area_max"]),
+            area_max=int(p["area_max"]) if "area_max" in p else 10**9,
             uso=p.get("uso", "seguimiento"),
             nota=p.get("nota", ""),
             sospechoso=bool(p.get("sospechoso", False)),
@@ -332,7 +336,12 @@ def deriva_centro_de_masa(
     }
 
 
-MIN_PUNTOS_VENTANA = 15
+# Piso para el recorte de la ventana util: aunque los criterios de fin pidan
+# cortar antes, no se baja de la cantidad de puntos con la que el ajuste todavia
+# mide algo. Es el mismo numero con el que lote.py descarta una corrida (ver
+# calidad.MIN_PUNTOS_AJUSTE): si el recorte dejara menos, la corrida se iba a
+# descartar igual, y es mas util entregarla marcada que no entregarla.
+MIN_PUNTOS_VENTANA = MIN_PUNTOS_AJUSTE
 
 
 def _fin_por_perpendicular(

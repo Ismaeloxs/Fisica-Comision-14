@@ -32,10 +32,6 @@ from uncertainties.core import Variable
 from referencia import cargar as cargar_referencia
 from tracking import perfil as perfil_color
 
-# El largo de la rampa tampoco se repite aca: es la hipotenusa que midio el
-# laboratorio, el mismo numero del que salen los tres angulos.
-
-
 
 @dataclass(frozen=True)
 class Calibracion:

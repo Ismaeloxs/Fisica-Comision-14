@@ -49,38 +49,51 @@ import numpy as np
 from uncertainties import ufloat, umath
 from uncertainties.core import Variable
 
-from inventario import CARPETA_VIDEOS, parsear_nombre
+from inventario import CARPETA_VIDEOS, CONDICION_A_ANGULO, OBJETOS, parsear_nombre
+from referencia import cargar as cargar_referencia
+from rutas import ANGULO_CRITICO as SALIDA_CRITICOS
+from rutas import ARCHIVO_ANGULOS as ARCHIVO
+from tracking import perfil as perfil_color
 
-RAIZ = Path(__file__).resolve().parents[2]
-ARCHIVO = RAIZ / "datos" / "agente" / "angulos.json"
-SALIDA_CRITICOS = RAIZ / "resultados" / "angulo_critico"
 VERSION = 1
 
-FPS = 120.0
+# El framerate y el largo del papel son MEDICIONES del laboratorio, no
+# constantes del codigo: salen de datos/referencia/laboratorio.json igual que
+# los angulos y las masas. Antes estaban escritos aca otra vez (FPS = 120.0 y
+# LARGO_PAPEL_CM = 7.5), o sea el mismo numero en dos lugares que podian
+# separarse sin que nada avisara.
+_REF = cargar_referencia()
+FPS = float(_REF.fps_declarado)
+LARGO_PAPEL_CM = _REF.patron_cm.n
+
 ESCALA = 0.5  # se procesa a 960x540: sobra para el angulo y es 4 veces mas rapido
 
-CONDICIONES = ("4libros", "3libros", "2libros")
-OBJETOS_CRITICO = ("tapa", "esponja", "jabon")
+# Las condiciones con angulo fijo y los objetos salen de inventario.py, que es
+# el modulo que sabe como se llaman los videos.
+CONDICIONES = tuple(CONDICION_A_ANGULO)
+OBJETOS_CRITICO = OBJETOS
 CUADROS_LIBROS = 30  # primeros cuadros de cada video (el objeto todavia quieto)
 
-# --- colores (HSV de OpenCV, medidos sobre cuadros reales de estos videos) ---
-# Canto de madera de la rampa: H 10-17, S 130-210, V 72-103. La mano tiene un
-# tono parecido (H 5-10) pero es mas clara (V 114-150): el tope de V la deja
-# afuera. La tabla oscura que se ve abajo a la izquierda tiene V ~40.
-MADERA_MIN, MADERA_MAX = (5, 110, 60), (20, 255, 112)
-ROSA_MIN, ROSA_MAX = (150, 80, 100), (179, 255, 255)
+# --- colores ---
+# Los rangos HSV viven en datos/referencia/hsv_grupo3.json con
+# uso="angulo_critico", no aca. Son dato del experimento: recalibrar tiene que
+# ser editar un JSON, no tocar Python. Que no coincidan con los perfiles de
+# seguimiento del mismo objeto es correcto y esta explicado en ese archivo: la
+# escena de los videos de angulo critico es otra.
+_MADERA = perfil_color("rampa_madera")
+_ROSA = perfil_color("papel_rosa_critico")
+MADERA_MIN, MADERA_MAX = _MADERA.hsv_min, _MADERA.hsv_max
+ROSA_MIN, ROSA_MAX = _ROSA.hsv_min, _ROSA.hsv_max
 OBJETOS_HSV = {
-    # tapita azul: S y V altos la separan de cualquier otra cosa azul mate
-    "tapa": ((98, 180, 90), (118, 255, 255)),
-    # amarillo de la esponja: S~180 V~190. La madera tiene S parecida pero V<112
-    "esponja": ((17, 120, 140), (30, 255, 255)),
-    # jabon: rango calibrado con el otro grupo; separa bien de pared (S~16) y
-    # mesa (S~33) por saturacion, y del canto de madera (V<103) por brillo.
-    "jabon": ((14, 95, 105), (21, 157, 246)),
+    nombre: (perfil_color(f"{nombre}_critico").hsv_min, perfil_color(f"{nombre}_critico").hsv_max)
+    for nombre in OBJETOS
 }
-AREA_MIN = {"madera": 1500, "rosa": 400, "objeto": 250}
+AREA_MIN = {
+    "madera": _MADERA.area_min,
+    "rosa": _ROSA.area_min,
+    "objeto": perfil_color("tapa_critico").area_min,
+}
 BANDA_OBJETO_PX = 90
-LARGO_PAPEL_CM = 7.5
 
 # Criterios de arranque para angulo critico
 V_DESLIZA_CM_S = 1.0
@@ -642,7 +655,7 @@ def calcular_criticos(
     previo = cargar()
     salida = dict(previo.datos.get("criticos", {})) if previo else {}
 
-    for objeto in ("tapa", "esponja", "jabon"):
+    for objeto in OBJETOS_CRITICO:
         if filtro_objeto and objeto != filtro_objeto:
             continue
         o = next(x for x in ref.objetos.values() if x.nombre == objeto)
@@ -828,7 +841,7 @@ def main() -> None:
     p.add_argument("--validar", action="store_true", help="control imagen vs regla en 2/3/4 libros")
     p.add_argument("--solo-libros", action="store_true")
     p.add_argument("--solo-criticos", action="store_true")
-    p.add_argument("--objeto", choices=["tapa", "esponja", "jabon"], help="filtrar objeto en criticos")
+    p.add_argument("--objeto", choices=list(OBJETOS_CRITICO), help="filtrar objeto en criticos")
     p.add_argument("--video", help="medir un solo archivo dentro de la carpeta (sin pisar angulos.json)")
     p.add_argument("--paso", type=int, default=2, help="angulo critico: 1 de cada N cuadros")
     p.add_argument("--sin-graficos", action="store_true")

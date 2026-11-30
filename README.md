@@ -1,51 +1,148 @@
-# Repositorio de la comision 14 del proyecto de fisica 1
+# Fuerza de Rozamiento — Comisión 14
 
-## Documentacion
+Proyecto de Física 1. Mide la **aceleración de un cuerpo deslizando por un
+plano inclinado** a partir del video, con su incerteza, y diagnostica si el
+cuerpo desliza o rueda.
 
-* [COMO_USARLO.md](COMO_USARLO.md) — guia de uso: que hace cada modulo, que comandos correr y que hay que configurar.
-* [arquitectura.md](arquitectura.md) — por que el agente esta disenado asi.
-* [hallazgos.md](hallazgos.md) — resultados de la primera pasada sobre los videos y que falta resolver.
+El Grupo 3 filmó el experimento y lo midió a mano con Tracker. Este agente hace
+la misma medición automáticamente desde los videos, y los resultados se
+comparan contra los suyos.
 
-## Herramientas Utilizadas
-* **Python 3.14**
-* **NumPy 2.5.3**
-* **SciPy 1.18.1**
-* **OpenCV 5.0.0**
-* **Ultralytics YOLO 11**
+```
+video.mp4  ──►  escala px/cm  ──►  seguimiento  ──►  ajuste de s(t)  ──►  μ, DCL
+               (papel rosa)       (color HSV)       (parábola)           veredicto
+```
 
-## Guía de Instalación
+Ningún número viaja sin incerteza: todo sale como valor ± σ.
 
-### 1. Clonar el repositorio
-Clonar el repo con
-```bash
+---
+
+## Documentación
+
+| Archivo | Para qué |
+|---|---|
+| **[COMO_USARLO.md](COMO_USARLO.md)** | **Empezá acá.** Instalación paso a paso y todos los comandos explicados, sin asumir que sabés programar. |
+| [hallazgos.md](hallazgos.md) | Qué resultados dieron los 61 videos y qué limitaciones quedan abiertas. |
+| [correcciones.md](correcciones.md) | Qué se corrigió del código y por qué importa físicamente. |
+| [arquitectura.md](arquitectura.md) | Por qué el código está organizado así. Para quien lo vaya a modificar. |
+| [docs/chat.md](docs/chat.md) | Cómo configurar y usar la pestaña de Chat IA. |
+| [docs/tests.md](docs/tests.md) | Cómo están organizados los tests y qué cubre cada uno. |
+
+---
+
+## Instalación rápida
+
+Guía detallada, con qué esperar en cada paso, en
+[COMO_USARLO.md §2](COMO_USARLO.md#2-instalarlo-una-sola-vez).
+
+Necesitás **Python 3.10 o más nuevo** (el grupo usa 3.14). Después:
+
+```powershell
 git clone https://github.com/Ismaeloxs/Fisica-Comision-14.git
+```
+
+```powershell
 cd Fisica-Comision-14
 ```
-### 2. Activar entorno
-En la carpeta del repo ejecutar
-```bash
+
+```powershell
 python -m venv .venv
 ```
-Y luego
-```bash
-.venv\Scripts\activate -> HACERLO SIEMPRE QUE CIERRES CONSOLA
+
+```powershell
+.venv\Scripts\activate
 ```
-### 3. Activar entorno
-Activar entorno con
-```bash
+
+> Este último hay que repetirlo **cada vez que abrís una consola nueva**. La
+> línea tiene que empezar con `(.venv)`.
+
+```powershell
 pip install -r requirements.txt
 ```
 
-### 4. Probar OpenCv
-Para probar que OpenCv funciona correctamente pone un video en /videos con nombre prueba.mp4 y luego ejecuta
-```bash
-python src/test_OpenCv.py
-```
-Con esto se abre una ventana que ejecuta el video. Ctrl + c en consola para cerrar video. 
+Para comprobar que quedó bien (no necesita los videos):
 
-### 4. Probar YOLO
-Para probar que YOLO funciona correctamente ejecuta
-```bash
-python src/test_YOLO.py
+```powershell
+python src/agente/referencia.py
 ```
-Deberia ejecutarse la misma ventana mostrando el mismo video pero esta vez con informacion acerca de lo que la ia ve.
+
+---
+
+## Primer uso
+
+Los videos **no están en el repositorio** (pesan ~1 GB). Descomprimilos en
+`videos\Videos Proyecto mp4 120fps\` y abrí la ventana:
+
+```powershell
+python src/agente/visor.py
+```
+
+O medí una corrida desde la consola:
+
+```powershell
+python src/agente/medir.py "Tapa 4Libros Video1.mp4"
+```
+
+---
+
+## Herramientas
+
+- **Python** 3.10+ (el grupo usa 3.14)
+- **OpenCV** — lectura de video y segmentación por color
+- **NumPy** / **SciPy** — ajuste por cuadrados mínimos y filtrado Savitzky-Golay
+- **uncertainties** — propagación de incertezas en todo el pipeline
+- **Matplotlib** — gráficos del visor
+- **tkinter** — la ventana (viene con Python)
+- **Anthropic** / **Google GenAI** — capa de chat, opcional
+
+Las versiones fijas están en [requirements.txt](requirements.txt).
+
+> El proyecto **no usa YOLO ni PyTorch**. Se probaron al principio y se
+> descartaron: el umbral de color en HSV es determinista y auditable, que es lo
+> que hace falta para declarar una incerteza. El detalle está en
+> [correcciones.md §8](correcciones.md).
+
+---
+
+## Estructura
+
+```
+src/agente/
+  rutas.py          todas las rutas del proyecto, en un solo lugar
+  calidad.py        umbrales de calidad de una corrida, con su justificación
+  referencia.py     lee las mediciones del Grupo 3 y deriva ángulos y μ_e
+  inventario.py     sondea los videos y verifica el framerate real
+  calibracion.py    escala px/cm y eje de la rampa, del papel rosa
+  tracking.py       sigue al objeto por color y recorta la ventana útil
+  cinematica.py     ajuste de s(t) y derivadas crudas vs filtradas
+  fisica.py         los modelos físicos: desliza vs rueda, cuerpo libre
+  angulos_agente.py ángulos medidos en video, cacheados
+  medir.py          orquesta una corrida de punta a punta (el motor)
+  lote.py           mide los 61 videos y cachea los resultados
+  visor.py          la ventana
+  chat_ui.py        el panel de chat dentro de la ventana
+  chat.py           el chat por consola
+  llm/              la capa de modelos de lenguaje y sus herramientas
+
+datos/referencia/   los datos del laboratorio (van al repo: son el experimento)
+datos/agente/       lo que midió el agente y tarda en recalcularse
+resultados/         las salidas generadas (no van al repo)
+tests/              los tests
+```
+
+---
+
+## Tests
+
+```powershell
+python -m pytest
+```
+
+Están clasificados en `verde` (camino feliz), `rojo` (manejo de errores) y
+`amarillo` (casos degradados). Para correr solo uno:
+
+```powershell
+python -m pytest -m verde
+```
+
+Detalle en [docs/tests.md](docs/tests.md).

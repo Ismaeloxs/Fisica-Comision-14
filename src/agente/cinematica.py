@@ -42,8 +42,27 @@ class Cinematica:
 def ajustar(t: np.ndarray, s: np.ndarray, sigma_s: float) -> tuple[Variable, Variable, dict]:
     """Ajusta s(t) = s0 + v0 t + a t^2 / 2 por cuadrados minimos.
 
-    Devuelve (a, v0, diagnostico). El sigma de cada parametro sale de la matriz
-    de covarianza del ajuste.
+    Devuelve (a, v0, diagnostico).
+
+    CUIDADO CON DE DONDE SALE EL ERROR DE LOS PARAMETROS. Aca se llama a
+    np.polyfit sin pesos, y con cov=True numpy escala la matriz de covarianza
+    por la varianza de los RESIDUOS del propio ajuste. O sea: el sigma que sale
+    para `a` mide cuanto dispersan los puntos alrededor de la parabola, y NO
+    depende del sigma_s que recibe esta funcion. Verificado: con sigma_s
+    declarado 0,5 / 2 / 8 mm sobre los mismos datos, el sigma de `a` no cambia;
+    lo que lo mueve es el residuo.
+
+    sigma_s se usa UNICAMENTE para el chi2 reducido, que es otra pregunta: no
+    "cuanto vale a" sino "el sigma que declaramos para los puntos es creible?".
+    Que de ~400 en estas corridas significa que el residuo real es unas 20
+    veces el sigma medido con el cuerpo quieto, y la causa esta identificada
+    (desenfoque de movimiento: ver hallazgos.md).
+
+    Esto es a proposito y conviene que siga asi. Si alguien "arregla" el ajuste
+    pasandole w = 1/sigma_s para que use el sigma declarado, el error de `a`
+    se dividiria por unas 20 veces de golpe: pasariamos a reportar barras de
+    error chiquitas basadas en un sigma que ya sabemos que esta subestimado.
+    El error residual es el honesto mientras el chi2 no de cerca de 1.
     """
     if len(t) < 5:
         raise ValueError("Muy pocos puntos para ajustar")

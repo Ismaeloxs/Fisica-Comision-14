@@ -25,7 +25,8 @@ from pathlib import Path
 
 import cv2
 
-RAIZ = Path(__file__).resolve().parents[2]
+from rutas import ARCHIVO_INVENTARIO, RAIZ
+
 # Los videos no estan en el repo (pesan ~1 GB y .gitignore los excluye), asi que
 # cada uno los tiene donde los descargo. Se prueban las dos ubicaciones que
 # convivieron en el proyecto y se usa la primera que exista; --carpeta manda
@@ -47,7 +48,7 @@ def carpeta_videos() -> Path:
 
 
 CARPETA_VIDEOS = carpeta_videos()
-SALIDA = RAIZ / "datos" / "inventario.csv"
+SALIDA = ARCHIVO_INVENTARIO
 
 # "Tapa 4Libros Video1.mp4" / "Jabon Angulo Critico Video2.mp4"
 PATRON = re.compile(
@@ -64,6 +65,22 @@ CONDICION_A_CLAVE = {
     "3libros": "angulo_2",
     "2libros": "angulo_3",
     "angulo critico": "critico",
+}
+
+# Este modulo es el que sabe como se llaman las cosas en el experimento, asi que
+# el vocabulario sale de aca y nadie mas lo vuelve a escribir. Antes la lista de
+# objetos estaba copiada en cuatro archivos (inventario, angulos_agente,
+# llm/herramientas y visor) y la de condiciones en tres.
+OBJETOS = tuple(OBJETO_A_CLAVE)
+CONDICIONES = tuple(CONDICION_A_CLAVE)
+
+# Las condiciones que TIENEN un angulo fijo del plano. El angulo critico no
+# entra: en esos videos la rampa se levanta a mano, asi que no hay una
+# inclinacion unica que valga para toda la corrida. Se deriva de
+# CONDICION_A_CLAVE en vez de escribirse de nuevo para que agregar una
+# condicion sea tocar un solo diccionario.
+CONDICION_A_ANGULO = {
+    cond: clave for cond, clave in CONDICION_A_CLAVE.items() if clave != "critico"
 }
 
 

@@ -39,11 +39,18 @@ matplotlib.use("TkAgg")
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg  # noqa: E402
 from matplotlib.figure import Figure  # noqa: E402
 
-from inventario import CARPETA_VIDEOS, parsear_nombre  # noqa: E402
+from calidad import ventana_corta  # noqa: E402
+from inventario import (  # noqa: E402
+    CARPETA_VIDEOS,
+    CONDICIONES as INV_CONDICIONES,
+    OBJETOS as INV_OBJETOS,
+    parsear_nombre,
+)
 from chat_ui import PanelChat  # noqa: E402
 from medir import (  # noqa: E402
     FUENTE_ANGULOS_DEFAULT,
     ErrorMedicion,
+    Opciones,
     analizar_corrida,
     guardar_csv,
     informe_texto,
@@ -67,13 +74,17 @@ COLOR_VEREDICTO = {
 # Una medicion completa lee todos los cuadros del video. Sirve para avisar
 # cuanto va a tardar un lote antes de largarlo.
 SEGUNDOS_POR_VIDEO = 6
-# Debajo de esto la corrida aporta poco: la ventana util quedo demasiado corta
-# para que el ajuste cuadratico signifique algo.
-MIN_PUNTOS_CONFIABLE = 25
-MIN_RECORRIDO_CM = 10.0
+# Los umbrales de calidad viven en calidad.py, no aca: antes el visor tenia su
+# propio MIN_RECORRIDO_CM = 10.0 mientras lote.py tenia otro con el MISMO
+# nombre y valor 3.0, y leido asi parecia que "confiable" significaba dos
+# cosas distintas para el mismo video. Son dos niveles, y ahora se llaman
+# distinto y salen de un solo lugar.
 
-OBJETOS = ["todos", "tapa", "esponja", "jabon"]
-CONDICIONES = ["todas", "4libros", "3libros", "2libros", "angulo critico"]
+# Las opciones de los filtros salen del vocabulario de inventario.py, que es
+# el modulo que sabe como se llaman los videos: asi un objeto o una condicion
+# nueva aparece en la ventana sin tocar el visor.
+OBJETOS = ["todos", *INV_OBJETOS]
+CONDICIONES = ["todas", *INV_CONDICIONES]
 FUENTES_ANGULOS = ["agente", "laboratorio"]
 
 
@@ -118,9 +129,16 @@ def angulo_trayectoria(c) -> float:
     return math.atan2(u[1], u[0])
 
 
-def _medir_en_hilo(ruta: Path, fuente_angulos: str = FUENTE_ANGULOS_DEFAULT) -> Medida:
+def _medir_en_hilo(ruta: Path, opciones: Opciones | None = None) -> Medida:
+    """Mide una corrida fuera del hilo de la interfaz.
+
+    Recibe un unico objeto Opciones en vez de un parametro por perilla. Es el
+    mismo motivo que en medir.analizar_corrida(): dos ramas le agregaron un
+    parametro a la vez y el merge choco en la firma y en los dos lugares que la
+    llaman. Con Opciones, agregar una perilla no toca esta linea.
+    """
     try:
-        corrida = analizar_corrida(ruta, fuente_angulos=fuente_angulos)
+        corrida = analizar_corrida(ruta, opciones)
         guardar_csv(corrida)
     except ErrorMedicion as e:
         return Medida(None, None, error=str(e), nombre=ruta.name)
@@ -317,29 +335,38 @@ class Visor(tk.Tk):
         )
         self.boton_lote.pack(fill="x")
 
+    # Las pestanias se declaran en una lista en vez de armarse a mano una por
+    # una. Agregar una es agregar un renglon aca; antes era insertar tres o
+    # cuatro lineas en medio de _panel_derecho(), y fue exactamente donde
+    # chocaron dos ramas que agregaron pestanias distintas a la vez.
+    #
+    # (atributo, titulo, relleno)
+    PESTANIAS = (
+        ("tab_resumen", "Resumen", 0),
+        ("tab_graficos", "Graficos", 0),
+        ("tab_trayectoria", "Trayectoria", 0),
+        ("tab_lote", "Lote", 12),
+        ("tab_texto", "Texto", 0),
+        ("tab_chat", "Chat IA", 0),
+    )
+
     def _panel_derecho(self, padre) -> None:
         self.pestanias = ttk.Notebook(padre)
         self.pestanias.pack(side="left", fill="both", expand=True)
 
-        self.tab_resumen = ttk.Frame(self.pestanias)
-        self.tab_graficos = ttk.Frame(self.pestanias)
-        self.tab_trayectoria = ttk.Frame(self.pestanias)
-        self.tab_lote = ttk.Frame(self.pestanias, padding=12)
-        self.tab_texto = ttk.Frame(self.pestanias)
+        for atributo, titulo, relleno in self.PESTANIAS:
+            marco = ttk.Frame(self.pestanias, padding=relleno) if relleno else ttk.Frame(
+                self.pestanias
+            )
+            setattr(self, atributo, marco)
+            self.pestanias.add(marco, text=f"  {titulo}  ")
 
-        self.pestanias.add(self.tab_resumen, text="  Resumen  ")
         self.resumen = MarcoScrollable(self.tab_resumen)
         self.resumen.pack(fill="both", expand=True)
-        self.pestanias.add(self.tab_graficos, text="  Graficos  ")
-        self.pestanias.add(self.tab_trayectoria, text="  Trayectoria  ")
-        self.pestanias.add(self.tab_lote, text="  Lote  ")
-        self.pestanias.add(self.tab_texto, text="  Texto  ")
 
         # El chat se arma siempre: si no hay clave de API configurada se muestra
         # a si mismo deshabilitado con la explicacion, y el resto del visor sigue
         # funcionando igual.
-        self.tab_chat = ttk.Frame(self.pestanias)
-        self.pestanias.add(self.tab_chat, text="  Chat IA  ")
         self.panel_chat = PanelChat(self.tab_chat)
         self.panel_chat.pack(fill="both", expand=True)
 
@@ -490,6 +517,14 @@ class Visor(tk.Tk):
 
     # ------------------------------------------------------------------ medir
 
+    def _opciones(self) -> Opciones:
+        """Las perillas de la ventana, como el objeto que entiende medir.py.
+
+        Un solo lugar donde la interfaz se traduce al motor: si manana se
+        agrega una perilla, se agrega aca y en Opciones, no en cada boton que
+        dispara una medicion."""
+        return Opciones(fuente_angulos=self.var_angulos.get())
+
     def _ocupar(self, ocupado: bool, mensaje: str = "") -> None:
         self.trabajando = ocupado
         estado = "disabled" if ocupado else "normal"
@@ -509,11 +544,13 @@ class Visor(tk.Tk):
             messagebox.showinfo("Sin seleccion", "Elegi un video de la lista.")
             return
         ruta = self.videos[seleccion[0]]
-        fuente = self.var_angulos.get()
-        self._ocupar(True, f"Midiendo {ruta.name} (angulos: {fuente}) ...")
+        opciones = self._opciones()
+        self._ocupar(
+            True, f"Midiendo {ruta.name} (angulos: {opciones.fuente_angulos}) ..."
+        )
 
         def trabajo() -> None:
-            self.cola.put(("corrida", _medir_en_hilo(ruta, fuente)))
+            self.cola.put(("corrida", _medir_en_hilo(ruta, opciones)))
 
         threading.Thread(target=trabajo, daemon=True).start()
 
@@ -540,13 +577,16 @@ class Visor(tk.Tk):
         self.fig_lote.clear()
         self.canvas_lote.draw()
         self.pestanias.select(self.tab_lote)
-        fuente = self.var_angulos.get()
-        self._ocupar(True, f"Midiendo {len(rutas)} videos (angulos: {fuente}) ...")
+        opciones = self._opciones()
+        self._ocupar(
+            True,
+            f"Midiendo {len(rutas)} videos (angulos: {opciones.fuente_angulos}) ...",
+        )
 
         def trabajo() -> None:
             for i, ruta in enumerate(rutas, 1):
                 self.cola.put(("progreso", f"Midiendo {i}/{len(rutas)}: {ruta.name}"))
-                self.cola.put(("lote_fila", _medir_en_hilo(ruta, fuente)))
+                self.cola.put(("lote_fila", _medir_en_hilo(ruta, opciones)))
             self.cola.put(("lote_fin", None))
 
         threading.Thread(target=trabajo, daemon=True).start()
@@ -870,7 +910,7 @@ class Visor(tk.Tk):
             return
         c = medida.corrida
         mu = c.diagnostico.mu_d_si_desliza if c.diagnostico else None
-        floja = len(c.t) < MIN_PUNTOS_CONFIABLE or c.recorrido_cm < MIN_RECORRIDO_CM
+        floja = ventana_corta(len(c.t), c.recorrido_cm)
         self.tabla.insert(
             "",
             tk.END,
@@ -913,7 +953,7 @@ class Visor(tk.Tk):
         flojas = [
             c
             for c in buenas
-            if len(c.t) < MIN_PUNTOS_CONFIABLE or c.recorrido_cm < MIN_RECORRIDO_CM
+            if ventana_corta(len(c.t), c.recorrido_cm)
         ]
         if flojas:
             texto += (

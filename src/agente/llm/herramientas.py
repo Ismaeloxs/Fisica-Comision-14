@@ -21,18 +21,32 @@ import math
 from pathlib import Path
 from typing import Any
 
-RAIZ = Path(__file__).resolve().parents[3]
-RESULTADOS = RAIZ / "resultados"
-DATOS = RAIZ / "datos"
+import fisica
+from inventario import CONDICIONES, OBJETOS
+from rutas import (
+    ARCHIVO_CORRIDAS,
+    ARCHIVO_GLOBAL,
+    ARCHIVO_INVENTARIO_JSON,
+    ARCHIVO_REFERENCIA,
+    DOCUMENTO,
+    RAIZ,
+)
 
-OBJETOS_VALIDOS = ("tapa", "esponja", "jabon")
-CONDICIONES_VALIDAS = ("4libros", "3libros", "2libros", "angulo critico")
+# El vocabulario del experimento no se vuelve a escribir aca: sale de
+# inventario.py, que es el modulo que sabe como se llaman los videos. Antes
+# estas dos tuplas estaban copiadas y podian quedar desfasadas de los nombres
+# que el parser realmente acepta.
+#
+# ARCHIVO_CORRIDAS y ARCHIVO_GLOBAL se importan como nombres de este modulo (y
+# no se usan inline dentro de cada funcion) para que los tests puedan
+# apuntarlos a una carpeta vacia y comprobar que, sin cache, el chat recibe una
+# instruccion accionable en vez de una excepcion.
+OBJETOS_VALIDOS = OBJETOS
+CONDICIONES_VALIDAS = CONDICIONES
 
 DOCUMENTOS = {
-    "arquitectura": RAIZ / "arquitectura.md",
-    "hallazgos": RAIZ / "hallazgos.md",
-    "readme": RAIZ / "README.md",
-    "datos_laboratorio": DATOS / "referencia" / "laboratorio.json",
+    **DOCUMENTO,
+    "datos_laboratorio": ARCHIVO_REFERENCIA,
 }
 
 
@@ -62,11 +76,11 @@ def _leer_json(ruta: Path) -> Any:
 
 
 def _corridas() -> list[dict]:
-    return _leer_json(RESULTADOS / "corridas.json")
+    return _leer_json(ARCHIVO_CORRIDAS)
 
 
 def _global() -> dict:
-    return _leer_json(RESULTADOS / "global.json")
+    return _leer_json(ARCHIVO_GLOBAL)
 
 
 def _vu(par: list | None) -> dict | None:
@@ -196,7 +210,7 @@ def datos_del_laboratorio() -> dict:
     a la que arranca el movimiento (de donde sale el mu estatico) y el patron
     de calibracion espacial.
     """
-    ref = _leer_json(DATOS / "referencia" / "laboratorio.json")
+    ref = _leer_json(ARCHIVO_REFERENCIA)
     g = None
     try:
         g = _global()
@@ -326,20 +340,21 @@ def comparar_hipotesis(objeto: str, condicion: str) -> dict:
     if "angulo_grados" not in c:
         return {"error": "el angulo critico no sirve para contrastar hipotesis de movimiento"}
 
-    G = 9.81
+    # Ni g ni la tabla de inercias se escriben aca: salen de fisica.py, que es
+    # el unico modulo del proyecto que contiene modelos fisicos. Antes este
+    # bloque tenia su propio G = 9.81 y su propia lista de momentos de inercia,
+    # o sea que el chat podia contestar numeros distintos de los que mostraba
+    # el visor para la misma corrida.
     theta = math.radians(c["angulo_grados"][0])
     a = c["aceleracion_media"]
     sigma_a = c["error_de_la_media"]
-    a_libre = G * math.sin(theta)
+    a_libre = fisica.G * math.sin(theta)
 
     rodando = {}
-    for nombre, inercia in (
-        ("aro o cilindro hueco (I = mR^2)", 1.0),
-        ("disco o cilindro macizo (I = mR^2/2)", 0.5),
-        ("esfera maciza (I = 2mR^2/5)", 0.4),
-    ):
+    for nombre, inercia in fisica.INERCIAS.items():
+        etiqueta = f"{nombre} ({fisica.NOTACION_INERCIA[nombre]})"
         pred = a_libre / (1.0 + inercia)
-        rodando[nombre] = {
+        rodando[etiqueta] = {
             "aceleracion_predicha_m_s2": round(pred, 4),
             "sigmas_de_diferencia": round(abs(a - pred) / sigma_a, 2) if sigma_a else None,
         }
@@ -385,7 +400,7 @@ def inventario_videos() -> dict:
     verificacion de framerate: los 120 fps declarados por el Grupo 3 se
     comprobaron leyendo el timestamp de cada cuadro.
     """
-    filas = _leer_json(DATOS / "inventario.json")
+    filas = _leer_json(ARCHIVO_INVENTARIO_JSON)
     resoluciones = sorted({f"{f['ancho']}x{f['alto']}" for f in filas})
     fps_medidos = [f["fps_medido"] for f in filas if f.get("fps_medido")]
     duraciones = sorted(f["duracion_s"] for f in filas)
@@ -426,7 +441,8 @@ def leer_documento(nombre: str) -> dict:
     documentadas o la consigna, no sobre numeros.
 
     Args:
-        nombre: uno de "arquitectura", "hallazgos", "readme", "datos_laboratorio".
+        nombre: uno de "hallazgos", "correcciones", "como_usarlo", "readme",
+            "datos_laboratorio".
     """
     nombre = nombre.strip().lower()
     if nombre not in DOCUMENTOS:

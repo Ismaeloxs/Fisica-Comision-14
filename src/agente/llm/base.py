@@ -12,7 +12,7 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
-_RAIZ = Path(__file__).resolve().parents[3]
+from rutas import ARCHIVO_ENV
 
 
 def _cargar_env_simple(archivo: Path) -> None:
@@ -43,9 +43,9 @@ def _cargar_env_simple(archivo: Path) -> None:
 try:
     from dotenv import load_dotenv
 
-    load_dotenv(_RAIZ / ".env", override=False)
+    load_dotenv(ARCHIVO_ENV, override=False)
 except ImportError:
-    _cargar_env_simple(_RAIZ / ".env")
+    _cargar_env_simple(ARCHIVO_ENV)
 
 
 @dataclass

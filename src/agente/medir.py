@@ -15,7 +15,7 @@ import argparse
 import csv
 import json
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -37,13 +37,23 @@ from tracking import (
     verificar_perfiles,
 )
 import angulos_agente
+import calidad
 import fisica
-from inventario import CARPETA_VIDEOS, OBJETO_A_CLAVE, parsear_nombre
+from inventario import (
+    CARPETA_VIDEOS,
+    CONDICION_A_ANGULO,
+    OBJETO_A_CLAVE,
+    parsear_nombre,
+)
+from rutas import SERIES
 
-RAIZ = Path(__file__).resolve().parents[2]
-FPS = 120.0
-
-CONDICION_A_ANGULO = {"4libros": "angulo_1", "3libros": "angulo_2", "2libros": "angulo_3"}
+# El framerate es un dato del laboratorio (esta en laboratorio.json y el
+# inventario lo verifica video por video), no una constante del codigo. La
+# aceleracion sale de un ajuste contra t = cuadro / fps, asi que entra al
+# CUADRADO: un error del 1% en el fps se convierte en un 2% en la aceleracion,
+# del mismo orden que las incertezas que reportamos. Por eso el numero vive en
+# un solo lugar.
+FPS = float(cargar_referencia().fps_declarado)
 
 # De donde salen el angulo del plano y el mu estatico para la fisica:
 #   "agente":      medidos en los videos (datos/agente/angulos.json, generado
@@ -158,11 +168,10 @@ def angulos_para(
 # dos numeros sin que haya ningun error en los datos. Mas de esto es otra cosa.
 TOLERANCIA_ANGULO_GRADOS = 6.0
 
-# Recorrido minimo del objeto seguido EN TODO EL VIDEO. No es un filtro de
-# calidad (ese esta en lote.py sobre la ventana util): es la deteccion de que
-# el tracker esta siguiendo el fondo. El cuerpo recorre 25-37 cm; un objeto
-# quieto del fondo, 1 o 2 cm de ruido de centroide.
-MIN_RECORRIDO_TOTAL_CM = 5.0
+# Recorrido minimo del objeto seguido EN TODO EL VIDEO: la deteccion de que el
+# tracker se engancho al fondo. Vive en calidad.py junto con los demas umbrales,
+# que explica por que es una pregunta distinta de la de los filtros de calidad.
+MIN_RECORRIDO_TOTAL_CM = calidad.MIN_RECORRIDO_TOTAL_CM
 
 
 def _chequear_angulo(cal: Any, theta: Any | None) -> dict:
@@ -198,26 +207,60 @@ def _chequear_angulo(cal: Any, theta: Any | None) -> dict:
     }
 
 
+@dataclass(frozen=True)
+class Opciones:
+    """Las perillas de analizar_corrida(), en un objeto en vez de en la firma.
+
+    Existe por una razon de mantenimiento concreta: dos ramas del proyecto le
+    agregaron un parametro a esta funcion a la vez (una `objeto_forzado`, la
+    otra `fuente_angulos`) y el merge choco justo en la linea de la firma, en
+    los cuatro lugares que la llaman. Con las perillas adentro de un dataclass,
+    agregar una no toca la firma ni a quien ya llamaba a la funcion.
+
+    fuente_angulos: de donde salen theta y mu_e (ver FUENTE_ANGULOS_DEFAULT).
+    objeto_forzado: cambia el perfil de color, dejando el resto igual. El objeto
+        normalmente sale del nombre del archivo; forzarlo sirve para contrastar
+        un perfil contra un video que no le corresponde y comprobar que el
+        pipeline lo rechaza en vez de devolver un numero.
+    """
+
+    fuente_angulos: str = FUENTE_ANGULOS_DEFAULT
+    objeto_forzado: str | None = None
+
+
 def analizar_corrida(
     ruta: Path,
-    fuente_angulos: str = FUENTE_ANGULOS_DEFAULT,
+    opciones: Opciones | None = None,
+    *,
+    fuente_angulos: str | None = None,
     objeto_forzado: str | None = None,
 ) -> Corrida:
     """Video -> aceleracion y diagnostico. No imprime: devuelve todo.
 
-    fuente_angulos elige de donde salen theta y mu_e (ver FUENTE_ANGULOS_DEFAULT).
-
-    objeto_forzado cambia el perfil de color que se usa, dejando el resto
-    igual. El objeto normalmente sale del nombre del archivo; forzarlo sirve
-    para contrastar un perfil contra un video que no le corresponde y
-    comprobar que el pipeline lo rechaza en vez de devolver un numero.
+    Las perillas van en `opciones` (ver Opciones). Se aceptan tambien como
+    argumentos por nombre para no romper a quien ya llamaba asi.
     """
+    if opciones is None:
+        opciones = Opciones()
+    if fuente_angulos is not None or objeto_forzado is not None:
+        opciones = replace(
+            opciones,
+            **{
+                k: v
+                for k, v in (
+                    ("fuente_angulos", fuente_angulos),
+                    ("objeto_forzado", objeto_forzado),
+                )
+                if v is not None
+            },
+        )
+
     partes = parsear_nombre(ruta)
     if partes is None:
         raise ErrorMedicion(f"Nombre no interpretable: {ruta.name}")
     objeto, condicion, repeticion = partes
-    if objeto_forzado is not None:
-        objeto = objeto_forzado
+    if opciones.objeto_forzado is not None:
+        objeto = opciones.objeto_forzado
 
     ref = cargar_referencia()
 
@@ -289,7 +332,7 @@ def analizar_corrida(
 
     # --- 5. fisica ---
     theta, fuente_theta, mu_e, fuente_mu_e = angulos_para(
-        ref, ruta.name, objeto, condicion, fuente_angulos
+        ref, ruta.name, objeto, condicion, opciones.fuente_angulos
     )
     masa = ref.objetos[OBJETO_A_CLAVE[objeto]].masa_kg
     diag = (
@@ -333,17 +376,18 @@ def _fmt(x: float | None) -> str:
     return "n/d" if x is None else f"{x:+.2f}"
 
 
-def informe_texto(c: Corrida) -> str:
-    """El resumen que imprime la linea de comandos, como string."""
-    cal, cin, tray = c.cal, c.cin, c.tray
-    rel_escala = cal.px_por_cm.s / cal.px_por_cm.n
-
+def _seccion_calibracion(c: Corrida) -> list[str]:
+    cal = c.cal
+    # El largo del papel NO se escribe como literal: es la medicion del
+    # laboratorio (laboratorio.json). Antes decia "7.5 cm" fijo en pantalla
+    # aunque el numero con el que se dividia viniera del JSON, asi que si
+    # alguien recalibraba el patron la pantalla seguia informando el viejo.
+    patron = cargar_referencia().patron_cm
     lineas = [
-        f"\n{'=' * 68}\n{c.ruta.name}\n{'=' * 68}",
-        f"objeto={c.objeto}  condicion={c.condicion}  repeticion={c.repeticion}",
-        "\nCALIBRACION",
+        "",
+        "CALIBRACION",
         f"  eje de la rampa   = {math.degrees(cal.angulo_rampa_rad):.2f} grados",
-        f"  papel rosa        = {cal.largo_papel_px:.1f} px para 7.5 cm",
+        f"  papel rosa        = {cal.largo_papel_px:.1f} px para {patron.n:g} cm",
         f"  escala            = {cal.px_por_cm:.2f} px/cm",
     ]
     if c.chequeo_escala.get("disponible"):
@@ -351,7 +395,6 @@ def informe_texto(c: Corrida) -> str:
             f"  control con rampa = {c.chequeo_escala['px_por_cm_rampa']:.2f} px/cm "
             f"(discrepancia {c.chequeo_escala['discrepancia_relativa']:+.1%}, cota inferior)"
         )
-
     if c.chequeo_angulo.get("disponible"):
         q = c.chequeo_angulo
         marca = "" if q["coincide"] else "  [!] REVISAR"
@@ -360,9 +403,14 @@ def informe_texto(c: Corrida) -> str:
             f"{q['angulo_referencia_grados']:.2f} de referencia "
             f"({q['diferencia_grados']:+.2f}){marca}"
         )
+    return lineas
 
-    lineas += [
-        "\nSEGUIMIENTO (centro de masa de la silueta)",
+
+def _seccion_seguimiento(c: Corrida) -> list[str]:
+    tray = c.tray
+    lineas = [
+        "",
+        "SEGUIMIENTO (centro de masa de la silueta)",
         f"  cobertura         = {tray.cobertura:.0%} ({len(tray.detecciones)}/{tray.n_frames})",
         f"  sigma de posicion = {c.sigma_px:.2f} px = {1000 * c.sigma_s_m:.2f} mm "
         f"(medido con el cuerpo quieto)",
@@ -371,6 +419,12 @@ def informe_texto(c: Corrida) -> str:
         f"  fin de la ventana = {c.motivo_fin}",
         f"  recorrido         = {c.recorrido_cm:.1f} cm",
     ]
+    if calidad.ventana_corta(len(c.t), c.recorrido_cm):
+        lineas.append(
+            f"  [!] ventana corta: menos de {calidad.MIN_PUNTOS_HOLGADO} puntos o de "
+            f"{calidad.MIN_RECORRIDO_HOLGADO_CM:g} cm. El numero sale, pero con "
+            f"poco brazo temporal la incerteza del ajuste crece rapido."
+        )
     if c.deriva_cm.get("disponible"):
         d = c.deriva_cm
         lineas += [
@@ -382,8 +436,15 @@ def informe_texto(c: Corrida) -> str:
             f"rango {d['offset_rango_px']:.2f} px, "
             f"corr. con v {_fmt(d['correlacion_offset_velocidad'])}",
         ]
-    lineas += [
-        "\nCINEMATICA",
+    return lineas
+
+
+def _seccion_cinematica(c: Corrida) -> list[str]:
+    cin = c.cin
+    rel_escala = c.cal.px_por_cm.s / c.cal.px_por_cm.n
+    return [
+        "",
+        "CINEMATICA",
         f"  a (ajuste)        = {c.aceleracion:.3f} m/s^2",
         f"     del ajuste {cin.aceleracion.s:.3f} + de la escala "
         f"{abs(cin.aceleracion.n) * rel_escala:.3f}",
@@ -393,13 +454,43 @@ def informe_texto(c: Corrida) -> str:
         f"  chi2 reducido     = {cin.chi2_reducido:.2f}",
         f"  a por diferencias = {np.median(cin.a_filtrada):.3f} m/s^2 (mediana, filtrada)",
     ]
-    if c.diagnostico is not None:
-        lineas += [
-            "\nFISICA",
-            f"  angulo del plano de: {c.fuente_theta}",
-            f"  mu estatico de:      {c.fuente_mu_e}",
-            fisica.informe(c.diagnostico),
-        ]
+
+
+def _seccion_fisica(c: Corrida) -> list[str]:
+    if c.diagnostico is None:
+        return []
+    return [
+        "",
+        "FISICA",
+        f"  angulo del plano de: {c.fuente_theta}",
+        f"  mu estatico de:      {c.fuente_mu_e}",
+        fisica.informe(c.diagnostico),
+    ]
+
+
+# El informe se arma como una LISTA de secciones, no como un unico bloque de
+# texto de cien lineas. Agregar un control nuevo es agregar una funcion y un
+# renglon a esta lista, no insertar lineas en medio de lo que ya hay: dos
+# personas pueden sumar secciones distintas sin pisarse.
+SECCIONES = (
+    _seccion_calibracion,
+    _seccion_seguimiento,
+    _seccion_cinematica,
+    _seccion_fisica,
+)
+
+
+def informe_texto(c: Corrida) -> str:
+    """El resumen que imprime la linea de comandos, como string."""
+    lineas = [
+        "",
+        "=" * 68,
+        c.ruta.name,
+        "=" * 68,
+        f"objeto={c.objeto}  condicion={c.condicion}  repeticion={c.repeticion}",
+    ]
+    for seccion in SECCIONES:
+        lineas += seccion(c)
     return "\n".join(lineas)
 
 
@@ -445,7 +536,7 @@ def resumen_dict(c: Corrida) -> dict:
     }
 
 
-SALIDA_SERIES = RAIZ / "resultados" / "series"
+SALIDA_SERIES = SERIES
 
 
 def guardar_csv(c: Corrida, destino: Path | None = None) -> Path:
@@ -521,7 +612,7 @@ def medir(
     ruta_csv: Path | None = None,
     fuente_angulos: str = FUENTE_ANGULOS_DEFAULT,
 ) -> dict:
-    corrida = analizar_corrida(ruta, fuente_angulos)
+    corrida = analizar_corrida(ruta, Opciones(fuente_angulos=fuente_angulos))
     archivo_csv = guardar_csv(corrida, ruta_csv)
     if verbose:
         print(informe_texto(corrida))

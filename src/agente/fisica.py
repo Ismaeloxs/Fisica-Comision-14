@@ -28,11 +28,20 @@ from uncertainties.core import Variable
 
 G = 9.81  # m/s^2, La Plata / Buenos Aires
 
-# nombre -> I/(m R^2)
+# nombre -> I/(m R^2). Es la UNICA tabla de momentos de inercia del proyecto:
+# tanto el diagnostico de una corrida como la herramienta que responde en el
+# chat leen de aca, para que no puedan contestar cosas distintas.
 INERCIAS = {
     "aro o cilindro hueco": 1.0,
     "disco o cilindro macizo": 0.5,
     "esfera maciza": 0.4,
+}
+
+# La misma tabla escrita como la escribiria el libro, para poder mostrarla.
+NOTACION_INERCIA = {
+    "aro o cilindro hueco": "I = m R^2",
+    "disco o cilindro macizo": "I = m R^2 / 2",
+    "esfera maciza": "I = 2 m R^2 / 5",
 }
 
 
@@ -53,6 +62,20 @@ def mu_dinamico(a_medida: Variable, theta: Variable) -> Variable:
 def mu_estatico_de_angulo_critico(theta_critico: Variable) -> Variable:
     """mu_e = tan(@_c), del angulo al que arranca el movimiento."""
     return umath.tan(theta_critico)
+
+
+def factor_inercia_si_rodara(a_medida: Variable, theta: Variable) -> Variable:
+    """Despeja 1 + I/(m R^2) de a = g sen@ / (1 + I/(m R^2)).
+
+    Es la pregunta inversa de aceleracion_rodando(): en vez de predecir la
+    aceleracion para un cuerpo conocido, pregunta que momento de inercia haria
+    falta para explicar la aceleracion que se midio, SI el cuerpo rodara sin
+    deslizar. Sirve de control de plausibilidad: el factor tiene que caer entre
+    1 (masa toda en el eje, imposible en la practica) y 2 (aro o cilindro
+    hueco). Un valor de 4 o de 0,8 no describe ningun cuerpo rigido y dice que
+    la hipotesis de rodadura no va por ahi.
+    """
+    return G * umath.sin(theta) / a_medida
 
 
 @dataclass

@@ -1,7 +1,16 @@
 # Hallazgos del agente sobre los 61 videos (v2)
 
-> Estado al 20/11/2026 (rama `angulo-critico`). Complementa [arquitectura.md](arquitectura.md) y [COMO_USARLO.md](COMO_USARLO.md).
-> Todo lo de acá es reproducible con `python src/agente/angulos_agente.py --ver` y `python src/agente/medir.py "<video>.mp4"`.
+> **Resultados físicos.** Estado al 30/11/2026, con las ramas `rama-lucho` y
+> `angulo-critico` ya integradas.
+>
+> Todo lo de acá es reproducible con `python src/agente/angulos_agente.py --ver`
+> y `python src/agente/medir.py "<video>.mp4"`. Las correcciones de código
+> posteriores a la integración están en [correcciones.md](correcciones.md) y
+> **no cambiaron ningún número de este documento** (se verificó corriendo el
+> pipeline antes y después).
+>
+> Ver también: [COMO_USARLO.md](COMO_USARLO.md) para usarlo y
+> [arquitectura.md](arquitectura.md) para el diseño.
 
 ## Resumen en una línea
 

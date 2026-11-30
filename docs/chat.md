@@ -12,9 +12,8 @@ visor (medir, graficos, lote) funciona sin nada de esto.
 La configuracion va en un archivo `.env` en la raiz del repo, que **no se
 versiona**: cada integrante arma el suyo.
 
-```bash
-copy .env.ejemplo .env     # Windows
-cp .env.ejemplo .env       # bash
+```powershell
+copy .env.ejemplo .env
 ```
 
 y se completa la clave adentro. `llm/base.py` lo carga solo, asi que vale igual
@@ -62,7 +61,7 @@ resto del visor sigue andando.
 El chat lee los resultados ya medidos, no mide videos en vivo (cada corrida
 tarda segundos y una pregunta puede tocar las 61). Hay que correr una vez:
 
-```bash
+```powershell
 python src/agente/lote.py
 ```
 
@@ -114,7 +113,7 @@ se la invento y no hay que creerle.
 | `detalle_corrida` | Todos los numeros de un video |
 | `comparar_hipotesis` | El chequeo desliza-vs-rueda que pide la consigna |
 | `inventario_videos` | Resolucion, fps real, duraciones |
-| `leer_documento` | arquitectura.md, hallazgos.md, README, datos del lab |
+| `leer_documento` | hallazgos.md, correcciones.md, COMO_USARLO.md, arquitectura.md, README y los datos del laboratorio |
 
 Agregar una herramienta es escribir una funcion en `llm/herramientas.py` y
 sumarla a la lista `HERRAMIENTAS` del final. El esquema que ve el modelo sale

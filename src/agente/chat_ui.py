@@ -63,10 +63,10 @@ class PanelChat(ttk.Frame):
         ttk.Button(barra, text="Reiniciar", command=self._reiniciar).pack(side="right")
 
         cuerpo = ttk.Frame(self, padding=(12, 0, 12, 0))
-        cuerpo.pack(fill="both", expand=True)
 
         self.texto = tk.Text(
             cuerpo,
+            height=10,
             wrap="word",
             font=("Segoe UI", 10),
             background=TARJETA,
@@ -93,8 +93,16 @@ class PanelChat(ttk.Frame):
         self.texto.tag_configure("error", foreground=ERROR, font=("Segoe UI", 10))
         self.texto.tag_configure("aviso", foreground=TENUE, font=("Segoe UI", 9, "italic"))
 
+        # Ojo con el orden: pack reparte el alto al que empaqueta primero, asi
+        # que la entrada y las sugerencias se reservan su lugar contra el borde
+        # de abajo ANTES de que el historial se quede con el resto. Al reves,
+        # en una ventana baja el campo de texto quedaba empujado fuera de la
+        # pantalla y el chat parecia de solo lectura.
+        entrada = ttk.Frame(self, padding=(12, 8, 12, 12))
+        entrada.pack(side="bottom", fill="x")
+
         chips = ttk.Frame(self, padding=(12, 8, 12, 0))
-        chips.pack(fill="x")
+        chips.pack(side="bottom", fill="x")
         ttk.Label(chips, text="Para arrancar:", foreground=TENUE).pack(anchor="w")
         grilla = ttk.Frame(chips)
         grilla.pack(fill="x", pady=(4, 0))
@@ -108,8 +116,8 @@ class PanelChat(ttk.Frame):
         grilla.columnconfigure(0, weight=1)
         grilla.columnconfigure(1, weight=1)
 
-        entrada = ttk.Frame(self, padding=(12, 8, 12, 12))
-        entrada.pack(fill="x")
+        cuerpo.pack(fill="both", expand=True)
+
         self.campo = tk.Text(
             entrada,
             height=3,

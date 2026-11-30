@@ -81,7 +81,10 @@ def test_comparar_hipotesis_trae_las_dos() -> None:
 
 
 @pytest.mark.verde
-@pytest.mark.parametrize("doc", ["arquitectura", "hallazgos", "readme", "datos_laboratorio"])
+@pytest.mark.parametrize(
+    "doc",
+    ["arquitectura", "hallazgos", "correcciones", "como_usarlo", "readme", "datos_laboratorio"],
+)
 def test_leer_cada_documento(doc: str) -> None:
     r = H.leer_documento(doc)
     assert r.get("texto"), f"{doc} vino vacio: {r.get('error')}"
@@ -148,7 +151,8 @@ def test_comparar_hipotesis_rechaza_el_angulo_critico() -> None:
 def test_falta_de_cache_da_instruccion_accionable(monkeypatch, tmp_path) -> None:  # noqa: ANN001
     """Sin resultados/ el modelo tiene que recibir que hay que correr lote.py,
     no una excepcion ni un numero inventado."""
-    monkeypatch.setattr(H, "RESULTADOS", tmp_path / "no-existe")
+    monkeypatch.setattr(H, "ARCHIVO_CORRIDAS", tmp_path / "no-existe.json")
+    monkeypatch.setattr(H, "ARCHIVO_GLOBAL", tmp_path / "no-existe.json")
     with pytest.raises(H.FaltanDatos) as exc:
         H.resumen_por_condicion()
     assert "lote.py" in str(exc.value)
@@ -157,7 +161,8 @@ def test_falta_de_cache_da_instruccion_accionable(monkeypatch, tmp_path) -> None
 @pytest.mark.rojo
 def test_estado_del_proyecto_degrada_sin_cache(monkeypatch, tmp_path) -> None:  # noqa: ANN001
     """Esta es la que el modelo llama primero: no puede explotar."""
-    monkeypatch.setattr(H, "RESULTADOS", tmp_path / "no-existe")
+    monkeypatch.setattr(H, "ARCHIVO_CORRIDAS", tmp_path / "no-existe.json")
+    monkeypatch.setattr(H, "ARCHIVO_GLOBAL", tmp_path / "no-existe.json")
     r = H.estado_del_proyecto()
     assert r["disponible"] is False
     assert "lote.py" in r["motivo"]

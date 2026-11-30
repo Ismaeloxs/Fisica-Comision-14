@@ -16,8 +16,7 @@ from pathlib import Path
 from uncertainties import ufloat, umath
 from uncertainties.core import Variable
 
-RAIZ = Path(__file__).resolve().parents[2]
-ARCHIVO_REFERENCIA = RAIZ / "datos" / "referencia" / "laboratorio.json"
+from rutas import ARCHIVO_REFERENCIA
 
 
 @dataclass(frozen=True)

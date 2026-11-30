@@ -1,188 +1,110 @@
 # Cómo usar el agente
 
-Guía práctica: qué hace cada pieza, qué hay que configurar y qué comandos correr.
+Esta guía está escrita para que la pueda seguir **cualquiera, sepa programar o
+no**. Cada comando viene con qué hace, cuándo usarlo y qué tendría que aparecer
+en pantalla.
 
-- Para **por qué** está diseñado así → [arquitectura.md](arquitectura.md)
-- Para **qué dio hasta ahora** y qué sigue pendiente → [hallazgos.md](hallazgos.md)
-
----
-
-## 1. Qué hace el agente
-
-Somos el Grupo 14 (Línea III) del movimiento 1, fuerza de rozamiento. El Grupo 3
-filma el experimento y lo mide a mano con Tracker; nosotros hacemos lo mismo
-automáticamente a partir del video, y nos comparamos contra su medición.
-
-La entrada es un video de un objeto deslizando por un plano inclinado. La salida
-es la aceleración de esa corrida con su incerteza, el diagnóstico de si el
-cuerpo desliza o rueda, las fuerzas del diagrama de cuerpo libre y el CSV con
-la serie temporal completa (`t, x, y, s, v, a`, crudas y filtradas).
-
-```
-   datos/referencia/laboratorio.json          datos/agente/angulos.json
-    (mediciones manuales Grupo 3)             (ángulos medidos por el agente)
-                   │                                       │
-              referencia.py                        angulos_agente.py
-         ángulos θ ± σ, μ_e, masas           θ por video + θ_c de los 3 objetos
-                   └───────────────────┬───────────────────┘
-                                       ▼
- video.mp4 ──► calibracion.py ──► tracking.py ──► cinematica.py ──► fisica.py
-                     │                 │               │                │
-               papel rosa         centroide del    ajuste de       ¿desliza
-               → px/cm            objeto cuadro    s(t)=s0+v0t     o rueda?
-               → eje de la        a cuadro, y      +at²/2          → μ_d, DCL
-                 rampa            ventana útil     → a ± σ         → CSV serie
-```
-
-Cada módulo hace una cosa y se puede leer solo:
-
-| Archivo | Qué hace |
-|---|---|
-| [`inventario.py`](src/agente/inventario.py) | Sondea los 61 videos: resolución, fps y si el framerate es real o variable (VFR). Se corre una vez. |
-| [`referencia.py`](src/agente/referencia.py) | Lee las mediciones a mano del Grupo 3 (`laboratorio.json`) y deriva ángulos y μ estático, propagando incertezas. |
-| [`angulos_agente.py`](src/agente/angulos_agente.py) | Calcula **una sola vez** todos los ángulos medidos por el agente (2, 3 y 4 libros + ángulo crítico de los 3 objetos), los valida contra la regla y los guarda en `datos/agente/angulos.json` para no recalcularlos en cada corrida. |
-| [`calibracion.py`](src/agente/calibracion.py) | Del papel rosa de 7,5 cm saca la escala px/cm y el eje de la rampa para proyectar la trayectoria. |
-| [`tracking.py`](src/agente/tracking.py) | Sigue el objeto por color (tapa, esponja y jabón), proyecta la trayectoria sobre el eje y recorta la ventana donde realmente desliza. |
-| [`cinematica.py`](src/agente/cinematica.py) | Ajusta s(t) por cuadrados mínimos (aceleración con error) y calcula v(t) y a(t) por diferencias finitas, crudas y filtradas (Savitzky-Golay). |
-| [`fisica.py`](src/agente/fisica.py) | Compara la aceleración medida contra deslizamiento y contra rodadura, calcula el diagrama de cuerpo libre y dictamina. |
-| [`medir.py`](src/agente/medir.py) | Orquesta todo lo anterior para una corrida y exporta el CSV de la serie temporal en `resultados/series/`. Es el motor: lo usan tanto la consola como la ventana. |
-| [`visor.py`](src/agente/visor.py) | Ventana tkinter. No calcula nada propio: llama a `medir.py` y se ocupa solo de mostrar. |
-
-**Regla del proyecto:** ningún número viaja sin incerteza. Todo lo que calcula
-el núcleo sale como `ufloat` (valor ± σ) del paquete `uncertainties`.
+- Si algo no funciona → [§7 Si algo sale mal](#7-si-algo-sale-mal)
+- Si querés saber **por qué** está hecho así → [arquitectura.md](arquitectura.md)
+- Si querés ver **qué resultados dio** → [hallazgos.md](hallazgos.md)
+- Si querés ver **qué se corrigió del código** → [correcciones.md](correcciones.md)
 
 ---
 
-## 2. Preparar el entorno
+## 1. Qué hace esto, en dos frases
 
-Una sola vez, parado en la carpeta del repo:
+Le das un **video** de un objeto resbalando por una rampa, y te devuelve **con
+qué aceleración bajó**, con su margen de error, más el diagnóstico de si el
+cuerpo se deslizó o rodó y las fuerzas que actuaron sobre él.
 
-```bash
+El Grupo 3 filmó el experimento y lo midió a mano con Tracker. Nosotros medimos
+lo mismo automáticamente desde el video, y comparamos.
+
+### Cómo lo hace
+
+```
+ video.mp4
+     │
+     ├─► busca el papel rosa de 7,5 cm  ─────►  cuántos píxeles mide 1 cm
+     │                                          y hacia dónde apunta la rampa
+     │
+     ├─► sigue al objeto por su color   ─────►  dónde está en cada cuadro
+     │                                          (120 cuadros por segundo)
+     │
+     ├─► recorta el tramo donde          ────►  descarta cuando la mano lo
+     │   realmente desliza                      sostiene y cuando se cae
+     │
+     ├─► ajusta una parábola a s(t)      ────►  la aceleración, con su error
+     │
+     └─► compara contra las dos          ────►  ¿deslizó o rodó?
+         hipótesis de la física                 μ, diagrama de cuerpo libre
+```
+
+**Una regla que vale saber:** ningún número sale sin su margen de error. Todo lo
+que calcula el programa viaja como "valor ± incerteza".
+
+---
+
+## 2. Instalarlo (una sola vez)
+
+Necesitás tener **Python** instalado. Si no lo tenés, se baja de
+[python.org](https://www.python.org/downloads/) — al instalarlo, tildá la
+casilla que dice *"Add Python to PATH"*.
+
+### Paso 1 — Abrir una consola en la carpeta del proyecto
+
+En el Explorador de Windows, entrá a la carpeta del proyecto, hacé **click
+derecho en un espacio vacío** y elegí *"Abrir en Terminal"*.
+
+Te aparece una ventana negra o azul con texto. Eso es la consola: ahí se
+escriben los comandos.
+
+### Paso 2 — Crear el entorno
+
+Copiá y pegá esto, y apretá Enter:
+
+```powershell
 python -m venv .venv
 ```
 
-Activar el entorno (**hay que hacerlo cada vez que abrís una consola nueva**):
+Tarda unos segundos y no imprime nada. Eso está bien.
 
-```bash
+> **¿Qué hizo?** Creó una carpeta `.venv` con una copia de Python solo para este
+> proyecto, así los paquetes que instalemos no se mezclan con los de tu
+> computadora.
+
+### Paso 3 — Activar el entorno
+
+```powershell
 .venv\Scripts\activate
 ```
 
-Instalar las dependencias:
+Ahora el comienzo de la línea tiene que mostrar `(.venv)`, así:
 
-```bash
+```
+(.venv) C:\Fisica-Comision-14>
+```
+
+> **Esto hay que hacerlo cada vez que abrís una consola nueva.** Si los comandos
+> te dan error de "módulo no encontrado", lo más probable es que te hayas
+> olvidado de este paso.
+
+### Paso 4 — Instalar los paquetes
+
+```powershell
 pip install -r requirements.txt
 ```
 
-De todo lo que instala, el agente usa cuatro cosas: `opencv-python`, `numpy`,
-`scipy` y `uncertainties` (más `matplotlib` para los gráficos). El resto
-(`torch`, `ultralytics`) viene de la prueba inicial con YOLO y hoy no lo usa
-ningún módulo del agente.
+Tarda uno o dos minutos e imprime muchas líneas. Al final tiene que decir
+`Successfully installed ...`.
 
----
+### Paso 5 — Comprobar que quedó bien
 
-## 3. Dónde van los videos
-
-Los videos **no están en el repo** — pesan cerca de 1 GB y `.gitignore` los
-excluye. Cada uno los tiene localmente, así que lo único que el agente necesita
-saber es dónde los pusiste.
-
-Los busca solo, en este orden, y se queda con la primera carpeta que exista:
-
-1. `videos/Videos Proyecto mp4 120fps/` ← **la convención del grupo**
-2. `src/Fuerza de Rozamiento-videos/Fuerza de Rozamiento/Videos Proyecto mp4 120fps/`
-
-Si los descomprimís en `videos/`, no hay nada que configurar: los comandos de
-la sección siguiente andan tal cual están escritos. La segunda ubicación está
-sostenida para no romperle el repo a quien ya los tenga ahí.
-
-Solo si los tenés en otro lado hace falta `--carpeta`, que pisa la búsqueda.
-`RUTA/A/TUS/VIDEOS` es un marcador: reemplazalo por tu ruta real, porque tal
-cual está escrito el comando corta con `No existe la carpeta`.
-
-```bash
-python src/agente/inventario.py --carpeta "RUTA/A/TUS/VIDEOS"
-```
-
-### Los nombres de archivo importan
-
-El agente deduce objeto, ángulo y repetición del nombre. El formato es:
-
-```
-<Objeto> <N>Libros Video<n>.mp4        p. ej.  Tapa 4Libros Video1.mp4
-<Objeto> Angulo Critico Video<n>.mp4   p. ej.  Jabon Angulo Critico Video2.mp4
-```
-
-con `<Objeto>` ∈ `Tapa`, `Esponja`, `Jabon` (sin tilde). Un archivo que no
-matchee queda afuera del inventario y `medir.py` lo rechaza con
-`Nombre no interpretable`. Usá la carpeta `Videos Proyecto mp4 120fps`, que ya
-está nombrada así; las carpetas `Objeto 1. Ángulo 1` y compañía tienen los
-mismos videos con los nombres originales del celular (`IMG_4060.mov`) y el
-agente no los entiende.
-
----
-
-## 4. Los comandos
-
-### La ventana (lo más cómodo)
-
-```bash
-python src/agente/visor.py
-```
-
-No reemplaza nada: por dentro llama a las mismas funciones que la consola, así
-que da exactamente los mismos números (y también guarda el CSV de cada corrida
-en `resultados/series/`).
-
-A la izquierda está la lista de videos, con filtros por **Objeto** y
-**Condición**, más el selector **Ángulos** para elegir si la física usa los
-ángulos medidos por el `agente` (`datos/agente/angulos.json`, por defecto) o
-los del `laboratorio` (`datos/referencia/laboratorio.json`, Grupo 3).
-
-**Medir corrida** (o doble click sobre el nombre) mide el seleccionado y tarda
-unos 6 segundos. **Medir todo el grupo filtrado** mide todos los que quedaron en
-la lista, uno por uno, mostrando el avance abajo.
-
-| Pestaña | Qué muestra |
-|---|---|
-| **Resumen** | Los números en tarjetas — calibración, seguimiento, cinemática, física (indicando de dónde salieron θ y μ_e), diagrama de cuerpo libre — y el veredicto en un cartel de color con sus advertencias. |
-| **Gráficos** | s(t) con el ajuste encima, los residuos contra la banda de ±σ, y v(t) y a(t) crudas contra filtradas. La comparación crudo-vs-filtrado que pide la consigna, hecha. |
-| **Trayectoria** | Un cuadro del video con las detecciones dibujadas: en verde lo que entra al ajuste, en blanco lo descartado, y el eje sobre el que se proyecta s(t). Es la forma rápida de confirmar que el tracker siguió el objeto y no un reflejo o un libro. |
-| **Lote** | Arranca vacía: se llena cuando apretás **Medir todo el grupo filtrado**, con una fila por repetición y, abajo, la dispersión entre ellas con su gráfico. Esa dispersión es el número honesto del experimento; el error del ajuste individual es entre tres y seis veces menor. Las corridas cuya ventana útil quedó demasiado corta (menos de 25 puntos o menos de 10 cm de recorrido) salen en amarillo. |
-| **Texto** | El mismo informe que imprime la consola, para copiar y pegar. |
-
-Un video que falla no corta nada: sale un cartel con el motivo, y dentro de un
-lote queda como fila roja mientras el resto sigue.
-
-### Ver los ángulos guardados del agente (o recalcularlos / validarlos)
-
-El archivo [`datos/agente/angulos.json`](datos/agente/angulos.json) ya viene
-generado en el repo para que nadie tenga que esperar varios minutos. Para ver
-lo guardado o validar contra la regla:
-
-```bash
-python src/agente/angulos_agente.py --ver
-python src/agente/angulos_agente.py --validar
-```
-
-Solo si cambian los videos o el detector hace falta regenerarlo (también guarda
-un `.csv` y un `.png` por cada corrida de ángulo crítico en
-`resultados/angulo_critico/`):
-
-```bash
-python src/agente/angulos_agente.py                 # recalcula libros + críticos
-python src/agente/angulos_agente.py --solo-libros   # solo 2/3/4 libros (~1 min)
-python src/agente/angulos_agente.py --solo-criticos # solo ángulos críticos (~5 min)
-python src/agente/angulos_agente.py --objeto jabon  # recalcula crítico de un objeto
-python src/agente/angulos_agente.py --video "Tapa Angulo Critico Video1.mp4"
-```
-
-### Ver los datos del laboratorio (Grupo 3)
-
-No toca videos, sirve para chequear que el entorno quedó bien:
-
-```bash
+```powershell
 python src/agente/referencia.py
 ```
+
+Si imprime una tabla de ángulos como esta, ya está todo listo:
 
 ```
 ANGULOS DEL PLANO
@@ -196,160 +118,390 @@ COEFICIENTE ESTATICO (del angulo critico)
   jabon    : theta_c = 17.89 +/- 0.15 grados -> mu_e = 0.3227+/-0.0029
 ```
 
-### Inventariar los videos
+Este comando no toca los videos, así que sirve de prueba aunque todavía no los
+tengas.
 
-```bash
-python src/agente/inventario.py
+---
+
+## 3. Dónde poner los videos
+
+Los videos **no vienen en el repositorio**: pesan cerca de 1 GB. Cada uno los
+tiene en su computadora.
+
+**Lo más fácil:** descomprimilos en una carpeta llamada
+`videos\Videos Proyecto mp4 120fps\` dentro del proyecto. Si hacés eso, no hay
+nada que configurar y todos los comandos de esta guía funcionan tal como están
+escritos.
+
+Debería quedarte así:
+
+```
+Fisica-Comision-14\
+  videos\
+    Videos Proyecto mp4 120fps\
+      Tapa 4Libros Video1.mp4
+      Tapa 4Libros Video2.mp4
+      Esponja 2Libros Video1.mp4
+      ...
 ```
 
-Escribe `datos/inventario.csv` y `datos/inventario.json`. Lee el timestamp de
-cada cuadro de los 61 videos para verificar que el framerate sea real: tarda
-alrededor de un minuto. Con `--rapido` solo lee los metadatos del contenedor y
-termina en segundos, pero **saltea justamente la verificación que importa**.
+Si los tenés en otro lado, agregale `--carpeta "la ruta donde están"` a
+cualquier comando. Por ejemplo:
 
-Ya está corrido y dio: 61 videos, todos 1920×1080 a 120 fps, y los 120 fps son
-reales — ninguno es VFR. Se puede usar `t = cuadro/120` sin corrección.
+```powershell
+python src/agente/medir.py "Tapa 4Libros Video1.mp4" --carpeta "D:\Videos\Fisica"
+```
 
-### Medir una corrida desde consola
+### Los nombres de los archivos importan
 
-Este es el comando principal:
+El programa deduce **qué objeto, qué inclinación y qué repetición** es cada
+video a partir de su nombre. El formato tiene que ser exactamente:
 
-```bash
+```
+Tapa 4Libros Video1.mp4
+Esponja 3Libros Video2.mp4
+Jabon Angulo Critico Video1.mp4
+```
+
+- El objeto es `Tapa`, `Esponja` o `Jabon` — **sin tilde en Jabon**.
+- La condición es `4Libros`, `3Libros`, `2Libros` o `Angulo Critico`.
+- Al final `Video` y el número.
+
+Si un archivo no sigue ese formato, el programa lo rechaza diciendo
+`Nombre no interpretable`. Las carpetas que tienen los nombres originales del
+celular (`IMG_4060.mov`) no sirven: usá la carpeta `Videos Proyecto mp4 120fps`,
+que ya está renombrada.
+
+---
+
+## 4. Empezá por acá: la ventana
+
+Es la forma más cómoda y no hay que escribir nada más que esto:
+
+```powershell
+python src/agente/visor.py
+```
+
+Se abre una ventana. A la izquierda está la lista de videos; a la derecha, los
+resultados.
+
+### Los tres controles de la izquierda
+
+| Control | Para qué |
+|---|---|
+| **Objeto** | Mostrar solo tapa, solo esponja, solo jabón, o todos. |
+| **Condición** | Mostrar solo una inclinación (4, 3 o 2 libros). |
+| **Ángulos** | De dónde sale el ángulo de la rampa: `agente` (medido en el video, por defecto) o `laboratorio` (el que midió el Grupo 3 con la regla). |
+
+### Los dos botones
+
+- **Medir corrida** mide el video que tengas seleccionado. Tarda unos 6
+  segundos. (También funciona haciendo doble click sobre el nombre.)
+- **Medir todo el grupo filtrado** mide todos los que quedaron en la lista, uno
+  por uno, mostrando el avance abajo.
+
+### Las pestañas de la derecha
+
+| Pestaña | Qué vas a ver |
+|---|---|
+| **Resumen** | Los números en tarjetas y el veredicto en un cartel de color. Es la que vas a mirar siempre. |
+| **Gráficos** | La posición en el tiempo con la parábola ajustada encima, los residuos, y la velocidad y aceleración crudas contra filtradas. |
+| **Trayectoria** | Un cuadro del video con los puntos detectados dibujados: verde los que entraron al cálculo, blanco los descartados. **Mirá esta pestaña siempre**: es la forma rápida de confirmar que el programa siguió al objeto y no a un reflejo o a un libro. |
+| **Lote** | Se llena al apretar *Medir todo el grupo filtrado*: una fila por repetición y, abajo, cuánto se dispersaron entre sí. Las corridas poco confiables salen en amarillo. |
+| **Texto** | El mismo informe que imprime la consola, para copiar y pegar. |
+| **Chat IA** | Preguntas en castellano sobre los resultados. Necesita configuración aparte (ver [docs/chat.md](docs/chat.md)); si no la hiciste, la pestaña te lo explica y el resto del visor sigue andando igual. |
+
+Si un video falla, no se corta nada: aparece un cartel con el motivo, y dentro
+de un lote queda como fila roja mientras el resto sigue.
+
+---
+
+## 5. Los comandos, uno por uno
+
+Todos se escriben en la consola con el entorno activado (que muestre `(.venv)`).
+
+### Medir un video
+
+El comando principal. Imprime el informe completo en pantalla y guarda la tabla
+de datos en `resultados/series/`.
+
+```powershell
 python src/agente/medir.py "Tapa 4Libros Video1.mp4"
 ```
 
-Opciones útiles:
+Las comillas son necesarias porque el nombre tiene espacios.
 
-- `--angulos agente` *(por defecto)* o `--angulos laboratorio`: elige si la
-  física usa los ángulos de `datos/agente/angulos.json` o los del Grupo 3.
-- `--csv ruta.csv`: elige dónde guardar la serie temporal (por defecto se
-  guarda automáticamente en `resultados/series/<Nombre_del_Video>.csv` con
-  `frame, t_s, x_px, y_px, sigma_x_px, sigma_y_px, x_m, y_m, sigma_x_m, sigma_y_m, s_m, sigma_s_m, s_filtrada_m, v_cruda_m_s, v_filtrada_m_s, a_cruda_m_s2, a_filtrada_m_s2`).
-- `--json salida.json`: además guarda el resumen numérico en JSON.
+Para usar los ángulos del Grupo 3 en vez de los medidos en el video:
+
+```powershell
+python src/agente/medir.py "Tapa 4Libros Video1.mp4" --angulos laboratorio
+```
+
+Para guardar además el resumen en un archivo:
+
+```powershell
+python src/agente/medir.py "Tapa 4Libros Video1.mp4" --json resultado.json
+```
+
+### Medir los 61 videos de una vez
+
+Tarda unos 5 minutos. Hay que correrlo **antes de usar el Chat IA**, porque el
+chat lee estos resultados en vez de medir en vivo.
+
+```powershell
+python src/agente/lote.py
+```
+
+Deja dos archivos en `resultados\`:
+
+- `corridas.json` — una fila por video
+- `global.json` — el promedio por objeto y condición, con la dispersión entre
+  repeticiones
+
+Para generar la versión con los ángulos del Grupo 3:
+
+```powershell
+python src/agente/lote.py --angulos laboratorio
+```
+
+> **Importante:** la fuente de ángulos que elegís acá se usa tanto para cada
+> video como para el promedio. No se pueden mezclar, justamente para que el
+> promedio no contradiga a las filas de las que salió.
+
+### Ver los ángulos que midió el agente
+
+Los ángulos medidos en video ya vienen calculados en el repositorio, así que
+nadie tiene que esperar. Para verlos:
+
+```powershell
+python src/agente/angulos_agente.py --ver
+```
+
+Para comparar esos ángulos contra los que midió el Grupo 3 con la regla:
+
+```powershell
+python src/agente/angulos_agente.py --validar
+```
+
+Solo si cambian los videos hace falta recalcularlos (tarda varios minutos):
+
+```powershell
+python src/agente/angulos_agente.py
+```
+
+Y si querés solo una parte:
+
+```powershell
+python src/agente/angulos_agente.py --solo-libros
+```
+
+```powershell
+python src/agente/angulos_agente.py --solo-criticos
+```
+
+### Revisar los videos
+
+Comprueba que los 61 videos estén bien y, sobre todo, que los 120 cuadros por
+segundo sean **reales**. Tarda alrededor de un minuto.
+
+```powershell
+python src/agente/inventario.py
+```
+
+Deja `datos\inventario.csv` (se abre con Excel) y `datos\inventario.json`.
+
+> **Por qué importa:** los celulares a veces graban a velocidad variable y
+> declaran un número fijo. Si eso pasara, todo el eje de tiempos quedaría
+> deformado y los gráficos **igual se verían bien**. Ya está verificado: los 61
+> videos son constantes a 120 cuadros por segundo.
+
+### Ver los datos del laboratorio
+
+```powershell
+python src/agente/referencia.py
+```
+
+### Correr los tests
+
+Comprueba que todo el programa siga funcionando. Tarda cerca de un minuto.
+
+```powershell
+python -m pytest
+```
+
+Tiene que terminar con `passed` y ningún `failed`. Más detalle en
+[docs/tests.md](docs/tests.md).
 
 ---
 
-## 5. Cómo leer la salida de `medir.py`
+## 6. Cómo leer el resultado
 
-Esta es la salida real de la corrida de arriba, por bloques:
+La salida viene en cuatro bloques. Esta es una corrida real.
+
+### CALIBRACION — cuánto mide un centímetro
 
 ```
 CALIBRACION
-  eje de la rampa   = 31.46 grados
-  papel rosa        = 203.0 px para 7.5 cm
-  escala            = 27.07+/-0.54 px/cm
-  control con rampa = 21.98 px/cm (discrepancia +23.2%, cota inferior)
+  eje de la rampa   = 31.14 grados
+  papel rosa        = 203.4 px para 7.5 cm
+  escala            = 27.13+/-0.54 px/cm
+  control con rampa = 16.84 px/cm (discrepancia +61.0%, cota inferior)
+  angulo en imagen  = 31.14 grados vs 32.60 de referencia (-1.46)
 ```
 
-El **eje de la rampa** sale del papel rosa y sirve únicamente para proyectar la
-trayectoria 2D a una coordenada `s(t)` a lo largo del plano. El ángulo que se
-usa después en las ecuaciones de física se imprime en el bloque `FISICA` (sale
-del canto de madera guardado en `datos/agente/angulos.json` o de la regla del
-Grupo 3, según `--angulos`). El **control con rampa** contrasta la escala
-contra los 42 cm de la tabla; es cota inferior porque los extremos quedan
-tapados.
+El **papel rosa** es el único objeto de tamaño conocido en el cuadro: de ahí
+sale la escala, y la escala multiplica todas las distancias.
+
+El **eje de la rampa** es hacia dónde apunta la rampa en la imagen. Sirve para
+convertir el movimiento en dos dimensiones a una sola coordenada a lo largo del
+plano. **No** es el ángulo que se usa en la física: ese aparece en el bloque
+`FISICA`.
+
+El **control con rampa** es un chequeo grueso: mide los 42 cm de la tabla y
+compara. Da bajo a propósito, porque los extremos de la tabla quedan tapados.
+
+### SEGUIMIENTO — si encontró al objeto
 
 ```
-SEGUIMIENTO
-  cobertura         = 100% (127/127)
-  sigma de posicion = 1.20 px = 0.44 mm (medido con el cuerpo quieto)
-  ventana util      = cuadros 45-102 (58 puntos, 0.47 s)
-  fin de la ventana = deja la rampa en el indice 105 (umbral 12.0 px)
-  recorrido         = 30.5 cm
+SEGUIMIENTO (centro de masa de la silueta)
+  cobertura         = 100% (120/120)
+  sigma de posicion = 0.28 px = 0.10 mm (medido con el cuerpo quieto)
+  ventana util      = cuadros 26-94 (69 puntos, 0.57 s)
+  fin de la ventana = no se despega del eje
+  recorrido         = 23.6 cm
 ```
 
-**Cobertura** es en cuántos cuadros se encontró el objeto. Si baja de 50 % el
-comando aborta. La **ventana útil** recorta dos tramos que no son deslizamiento:
-el principio (la mano sostiene el cuerpo) y el final (el cuerpo deja la rampa y
-cae a la mesa).
+**Cobertura** es en cuántos cuadros encontró el objeto. Si baja del 50 %, el
+comando se detiene.
+
+**Ventana útil** es el tramo que de verdad entra al cálculo. Se recortan dos
+cosas que no son deslizamiento: el principio, donde la mano todavía sostiene el
+cuerpo, y el final, donde el cuerpo deja la rampa y cae.
+
+Si aparece `[!] ventana corta`, el número salió pero con poco margen: el tramo
+medido es demasiado breve y el error crece rápido.
+
+### CINEMATICA — la aceleración
 
 ```
 CINEMATICA
-  a (ajuste)        = 2.237+/-0.062 m/s^2
-     del ajuste 0.043 + de la escala 0.045
-  v inicial         = 0.120+/-0.011 m/s
-  residuo RMS       = 2.77 mm   max 7.81 mm
-  chi2 reducido     = 41.23
-  a por diferencias = 2.362 m/s^2 (mediana, filtrada)
+  a (ajuste)        = 1.163+/-0.031 m/s^2
+     del ajuste 0.020 + de la escala 0.023
+  v inicial         = 0.096+/-0.006 m/s
+  residuo RMS       = 2.01 mm   max 5.49 mm
+  chi2 reducido     = 402.33
+  a por diferencias = 1.326 m/s^2 (mediana, filtrada)
 ```
 
-La aceleración sale del **ajuste cuadrático**, no de derivar dos veces: derivar
-amplifica el ruido y a 120 fps la derivada segunda cruda queda dominada por él.
-La incerteza tiene dos partes que se informan por separado: el error del ajuste
-y el error de la escala px/cm. La línea de **diferencias finitas** está para
-compararla contra el ajuste, como pide la consigna.
+**Este es el número principal.** Sale de ajustar una parábola a la posición, no
+de derivar dos veces: derivar amplifica el ruido y a 120 cuadros por segundo la
+aceleración derivada queda tapada por él.
 
-> **El χ² reducido alto es un problema conocido, no un detalle.** Significa que
-> el σ de posición medido con el cuerpo quieto subestima el ruido real en
-> movimiento (desenfoque y cambio de forma de la mancha). El error de `a` igual
-> ya sale escalado con los residuos del ajuste.
+El error tiene **dos partes que se informan por separado**: cuánto dispersan los
+puntos alrededor de la parábola, y cuánta incerteza tiene la escala del papel.
+
+> **El `chi2 reducido` alto es un problema conocido, no un error del programa.**
+> Significa que el margen de error de la posición, medido con el cuerpo quieto,
+> subestima el ruido real cuando el cuerpo se mueve rápido (la mancha se
+> desenfoca y cambia de forma). Está explicado en
+> [hallazgos.md](hallazgos.md) y en [correcciones.md](correcciones.md) §7.
+
+### FISICA — ¿deslizó o rodó?
 
 ```
 FISICA
-  angulo del plano de: agente: canto de la rampa en este video (sigma = dispersion entre 15 videos de 4libros)
-  mu estatico de:      agente: angulo critico, deslizamiento (> 1 cm/s), promedio de 5 videos (sigma = dispersion / raiz de n)
-  angulo del plano     = 33.23 +/- 0.42 grados
-  a medida             = 2.237+/-0.062 m/s^2
-  ...
+  angulo del plano de: agente: canto de la rampa en este video
+  mu estatico de:      agente: angulo critico, corrimiento (> 0.3 cm)
+  angulo del plano     = 32.60 +/- 0.42 grados
+  a medida             = 1.163+/-0.031 m/s^2
+  g sen@ (sin rozam.)  = 5.285+/-0.061 m/s^2
+
   HIPOTESIS A - desliza:
-    mu_dinamico        = 0.3825+/-0.0119
-    mu_estatico (ref.) = 0.2306+/-0.0050   (debe cumplirse mu_d < mu_e)
-  ...
+    mu_dinamico        = 0.4987+/-0.0104
+    mu_estatico (ref.) = 0.2237+/-0.0061   (debe cumplirse mu_d < mu_e)
+
+  HIPOTESIS B - rueda sin deslizar:
+    aro o cilindro hueco       a = 2.642 m/s^2   ( 34.3 sigma)
+    ...
   VEREDICTO: deslizamiento descartado
 ```
 
-Acá el agente informa explícitamente qué fuente de ángulos se usó, confronta la
-aceleración medida contra deslizamiento (`a = g(senθ − μcosθ)`) y rodadura sin
-deslizar (`a = g senθ/(1 + I/mR²)`), y calcula las fuerzas del diagrama de
-cuerpo libre (`P, N, P senθ, f`, más el control `f/N`). Al final imprime la ruta
-del CSV exportado (`-> CSV serie temporal: resultados/series/...csv`).
+Primero dice **de dónde salieron** el ángulo y el μ estático, que es lo que hace
+el resultado auditable.
+
+Después confronta la aceleración medida contra las dos hipótesis posibles:
+
+- **Desliza:** `a = g·(sen θ − μ·cos θ)`
+- **Rueda sin deslizar:** `a = g·sen θ / (1 + I/mR²)`
+
+El criterio no es a ojo: compara contra cada predicción y dice **a cuántos
+sigma** quedó. Y si la hipótesis de deslizamiento diera un μ dinámico **mayor**
+que el μ estático, la hipótesis se cae — el rozamiento al moverse no puede ser
+mayor que el que había que vencer para arrancar.
 
 ---
 
-## 6. Qué se puede ajustar y dónde
+## 7. Si algo sale mal
 
-| Qué | Dónde | Nota |
-|---|---|---|
-| Medidas manuales del laboratorio (alturas, masas, hipotenusa, σ) | [`datos/referencia/laboratorio.json`](datos/referencia/laboratorio.json) | Único lugar donde se tocan. Los ángulos del Grupo 3 se **derivan**, no se escriben a mano. |
-| Ángulos medidos por el agente (caché) | [`datos/agente/angulos.json`](datos/agente/angulos.json) | Generado por `angulos_agente.py`. No editar a mano: volver a correr el script. |
-| Fuente de ángulos por defecto (`agente` o `laboratorio`) | `FUENTE_ANGULOS_DEFAULT` en [`medir.py`](src/agente/medir.py) | También se puede cambiar en cada corrida con `--angulos` o desde el desplegable de `visor.py`. |
-| Rangos HSV de cada objeto | `PERFILES` en [`tracking.py`](src/agente/tracking.py) y `OBJETOS_HSV` en [`angulos_agente.py`](src/agente/angulos_agente.py) | Incluye el rango calibrado del jabón `(14, 95, 105) → (21, 157, 246)`, que separa el jabón de la pared y del canto de madera. |
-| Color y tamaño del papel de calibración | `HSV_ROSA_*`, `LARGO_PAPEL_CM` en [`calibracion.py`](src/agente/calibracion.py) | |
-| Carpetas donde se buscan los videos | `CARPETAS_POSIBLES` en [`inventario.py`](src/agente/inventario.py) | Se usa la primera que exista. `--carpeta` la pisa. Ver §3. |
-| fps | `FPS = 120.0` en [`medir.py`](src/agente/medir.py) y [`angulos_agente.py`](src/agente/angulos_agente.py) | Vale porque los 61 videos son CFR a 120 fps. |
-| Gravedad | `G = 9.81` en [`fisica.py`](src/agente/fisica.py) | |
-
----
-
-## 7. Errores que vas a ver y qué significan
-
-| Mensaje | Qué pasó |
+| Lo que dice la pantalla | Qué pasó y cómo se arregla |
 |---|---|
-| `No existe la carpeta: ...` | No hay videos en ninguna de las carpetas conocidas, o el `--carpeta` que pasaste apunta a donde no hay. Ver §3. |
-| `No existe: <ruta>` | El nombre del video está mal escrito. Las mayúsculas y los espacios cuentan. |
-| `Nombre no interpretable: ...` | El archivo no sigue la convención de nombres. Ver §3. |
-| `No se encontro el papel rosa de calibracion` | Pasa si pasás un video de **ángulo crítico** por `medir.py`: en esos videos la rampa arranca casi horizontal y el papel queda más abajo del corte superior. Esos videos se miden con `angulos_agente.py`. |
-| `Cobertura del tracker demasiado baja (NN%)` | El perfil de color no separó el objeto en al menos la mitad de los cuadros. Con el rango nuevo del jabón ya no ocurre en ninguno de los 45 videos con libros. |
+| `ModuleNotFoundError` o `No module named ...` | Falta activar el entorno. Corré `.venv\Scripts\activate` y fijate que la línea empiece con `(.venv)`. |
+| `python: command not found` o no reconoce `python` | Python no está instalado, o se instaló sin tildar *"Add Python to PATH"*. Reinstalalo desde python.org. |
+| `No existe la carpeta: ...` | No encontró los videos. Ver [§3](#3-dónde-poner-los-videos). |
+| `No existe: <ruta>` | El nombre del video está mal escrito. Las mayúsculas y los espacios cuentan, y el nombre va entre comillas. |
+| `Nombre no interpretable: ...` | El archivo no sigue el formato de nombres. Ver [§3](#3-dónde-poner-los-videos). |
+| `No se encontro el papel rosa de calibracion` | Le pasaste un video de **ángulo crítico** a `medir.py`. En esos la rampa arranca casi horizontal y el papel queda fuera del recorte. Esos videos se miden con `angulos_agente.py`. |
+| `Cobertura del tracker demasiado baja (NN%)` | El color configurado no logró separar al objeto del fondo en al menos la mitad de los cuadros. |
+| `El objeto seguido se movio N cm en todo el video` | El programa siguió algo **quieto del fondo** (la pared, la regla de madera) en vez del objeto. Es una protección a propósito: la cobertura puede dar 100 % siguiendo al fondo, así que no alcanza para confiar. |
+| `Falta datos/...json` | Falta un archivo de datos. Si es `angulos.json`, corré `python src/agente/angulos_agente.py`. |
+| El chat dice que falta correr `lote.py` | Es correcto: el chat no mide en vivo. Corré `python src/agente/lote.py` primero. |
 
-En la ventana estos mismos errores salen en un cartel y no cortan la
-aplicación; dentro de un lote quedan como fila roja y el resto de las
-repeticiones sigue midiéndose.
+En la ventana estos errores salen en un cartel y no cierran la aplicación.
 
 ---
 
-## 8. Estado actual
+## 8. Dónde se cambia cada cosa
 
-Lo que anda de punta a punta:
+El proyecto está armado para que **los datos del experimento se editen en
+archivos de datos, no en el código**. Si algo se recalibra, se toca un `.json` y
+se vuelve a correr.
 
-- **Seguimiento de los 3 objetos** (tapa, esponja y jabón): el nuevo perfil HSV del jabón recuperó los 15 videos con libros (antes fallaban todos los de 3 libros y 3 de 5 en 4 libros).
-- **Ángulos medidos por el agente** (`datos/agente/angulos.json`): los 45 videos con libros y los 16 videos de ángulo crítico (tapa, esponja y jabón) medidos y cacheados, con selector `agente` / `laboratorio` en consola y en `visor.py`.
-- **Exportación automática de series temporales** en `resultados/series/*.csv` con `(t, x, y, σx, σy, s, v, a)` crudas y filtradas.
-- **Inventario:** los 61 videos sondeados, 120 fps confirmados como reales.
+| Qué querés cambiar | Dónde |
+|---|---|
+| Medidas del laboratorio: alturas, masas, hipotenusa, fps, largo del papel | [`datos/referencia/laboratorio.json`](datos/referencia/laboratorio.json) — **el único lugar**. Los ángulos se *derivan* de las alturas, no se escriben. |
+| Rangos de color de cada objeto | [`datos/referencia/hsv_grupo3.json`](datos/referencia/hsv_grupo3.json) — tanto los de seguimiento como los de ángulo crítico. |
+| Ángulos medidos por el agente | [`datos/agente/angulos.json`](datos/agente/angulos.json) — generado por `angulos_agente.py`. **No editar a mano:** volver a correr el script. |
+| Umbrales de calidad (cuántos puntos y cuántos cm hacen falta) | [`src/agente/calidad.py`](src/agente/calidad.py) — con la justificación de cada valor. |
+| Gravedad y modelos físicos | [`src/agente/fisica.py`](src/agente/fisica.py) — el único módulo con física. |
+| Rutas de archivos y carpetas | [`src/agente/rutas.py`](src/agente/rutas.py) |
+| Dónde se buscan los videos | `CARPETAS_POSIBLES` en [`src/agente/inventario.py`](src/agente/inventario.py) |
+| Fuente de ángulos por defecto | `FUENTE_ANGULOS_DEFAULT` en [`src/agente/medir.py`](src/agente/medir.py), o `--angulos` en cada comando |
 
-Lo que todavía queda pendiente:
+---
 
-- **2 libros:** los objetos casi no aceleran (sobre todo esponja y jabón, con $a \approx 0,01\text{--}0,03\text{ m/s}^2$) y la dispersión relativa es alta.
-- **Regresión global de μ dinámico** sobre los ángulos y comparación formal contra los exports de Tracker del Grupo 3.
-- **Videos en superficie horizontal** (pedidos por la consigna; todavía no los filmaron).
+## 9. Estado actual
 
-El detalle completo con los números actualizados está en [hallazgos.md](hallazgos.md).
+**Lo que funciona de punta a punta:**
+
+- Seguimiento de los tres objetos (tapa, esponja, jabón) en los 45 videos con
+  libros.
+- Ángulos medidos por el agente: los 45 videos con libros y los 16 de ángulo
+  crítico, cacheados, con selector `agente` / `laboratorio` en la consola y en
+  la ventana.
+- Exportación automática de la serie temporal de cada corrida a
+  `resultados/series/*.csv`.
+- Inventario de los 61 videos, con los 120 cuadros por segundo confirmados.
+
+**Lo que queda pendiente:**
+
+- **2 libros:** los objetos casi no aceleran (esponja y jabón quedan en
+  0,01–0,03 m/s²) y la dispersión entre repeticiones es grande.
+- **Regresión global de μ dinámico** sobre los tres ángulos, y comparación
+  formal contra los datos de Tracker del Grupo 3.
+- **Videos en superficie horizontal**, que pide la consigna y todavía no se
+  filmaron.
+- **Medir el margen de error de la posición en función de la velocidad**, no
+  solo con el cuerpo quieto. Es el pendiente más importante: ver
+  [hallazgos.md](hallazgos.md).
+
+Los números actualizados están en [hallazgos.md](hallazgos.md).

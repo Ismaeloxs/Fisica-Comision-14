@@ -21,30 +21,23 @@ import pytest
 
 RAIZ = Path(__file__).resolve().parents[1]
 
-# nombre en requirements.txt -> modulo que se importa
+# nombre en requirements.txt -> modulo que se importa, cuando no coinciden
 MODULO = {
     "opencv-python": "cv2",
-    "python-dateutil": "dateutil",
     "python-dotenv": "dotenv",
     "google-genai": "google.genai",
-    "pillow": "PIL",
-    "pyyaml": "yaml",
-    "ultralytics-thop": "thop",
-    "nvidia-ml-py": "pynvml",
-    "polars-runtime-32": "polars",
-    "ultralytics-platform": "ultralytics",
-    "typing-extensions": "typing_extensions",
 }
 
-# Paquetes que son dependencias indirectas y no se importan a mano.
-NO_SE_IMPORTAN = {
-    "anyio", "certifi", "charset-normalizer", "contourpy", "cycler", "filelock",
-    "fonttools", "fsspec", "h11", "httpcore", "httpx", "httpx2", "idna",
-    "kiwisolver", "markupsafe", "mpmath", "packaging", "psutil", "pyparsing",
-    "setuptools", "six", "sympy", "tzdata", "urllib3", "jinja2", "networkx",
-    "nvidia-ml-py", "polars-runtime-32", "ultralytics-platform",
-    "ultralytics-thop", "torch", "torchvision", "polars", "ultralytics",
-}
+# Antes aca habia un conjunto NO_SE_IMPORTAN con treinta y pico de paquetes,
+# porque requirements.txt era un `pip freeze`: mezclaba lo que el proyecto usa
+# con todas las dependencias transitivas. Entre esas "indirectas" estaban
+# torch, torchvision, ultralytics y polars, que NO son indirectas: eran
+# dependencias directas de la primera etapa del proyecto, abandonadas al pasar
+# a medir por umbral de color. El efecto practico era que este test obligaba a
+# instalar ~3 GB para correr un pipeline que no los usa.
+#
+# Ahora requirements.txt declara solo lo que se importa, asi que no hace falta
+# ninguna lista de excepciones: TODO lo declarado tiene que poder importarse.
 
 
 def paquetes_declarados() -> list[str]:
@@ -108,8 +101,6 @@ def test_todo_lo_declarado_se_puede_importar_en_este_interprete() -> None:
     equivocado: activar el venv e instalar requirements.txt."""
     faltan = []
     for paquete in paquetes_declarados():
-        if paquete in NO_SE_IMPORTAN:
-            continue
         modulo = MODULO.get(paquete, paquete.replace("-", "_"))
         try:
             importlib.import_module(modulo)

@@ -23,36 +23,19 @@ import statistics
 from pathlib import Path
 from typing import Any
 
-from inventario import CARPETA_VIDEOS, parsear_nombre
-from medir import ErrorMedicion, analizar_corrida, resumen_dict
+from uncertainties import ufloat
+
+import calidad
+import fisica
+from inventario import CARPETA_VIDEOS, CONDICION_A_ANGULO, parsear_nombre
+from medir import FUENTE_ANGULOS_DEFAULT, analizar_corrida, angulos_para, resumen_dict
 from referencia import cargar as cargar_referencia
+from rutas import RESULTADOS
 
-RAIZ = Path(__file__).resolve().parents[2]
-SALIDA = RAIZ / "resultados"
-
-CONDICION_A_ANGULO = {"4libros": "angulo_1", "3libros": "angulo_2", "2libros": "angulo_3"}
-
-# Una corrida con muy pocos puntos o muy poco recorrido no mide aceleracion:
-# el ajuste cuadratico se apoya en demasiado poco. Se guarda igual, marcada.
-MIN_PUNTOS = 15
-MIN_RECORRIDO_CM = 3.0
+SALIDA = RESULTADOS
 
 
-def _confiable(r: dict) -> tuple[bool, str]:
-    if r.get("error"):
-        return False, r["error"]
-    if r["n_puntos"] < MIN_PUNTOS:
-        return False, f"solo {r['n_puntos']} puntos en el ajuste (minimo {MIN_PUNTOS})"
-    if r["recorrido_cm"] < MIN_RECORRIDO_CM:
-        return False, f"recorrido de {r['recorrido_cm']:.1f} cm (minimo {MIN_RECORRIDO_CM})"
-    if r["aceleracion"][0] <= 0:
-        return False, "aceleracion no positiva: el seguimiento fallo"
-    if r["cobertura"] < 0.9:
-        return False, f"el tracker solo encontro el objeto en el {r['cobertura']:.0%} de los cuadros"
-    return True, ""
-
-
-def medir_todo(carpeta: Path) -> list[dict]:
+def medir_todo(carpeta: Path, fuente_angulos: str = FUENTE_ANGULOS_DEFAULT) -> list[dict]:
     archivos = sorted(carpeta.glob("*.mp4"))
     filas: list[dict] = []
     for i, ruta in enumerate(archivos, 1):
@@ -60,9 +43,9 @@ def medir_todo(carpeta: Path) -> list[dict]:
             continue
         print(f"  [{i:>2}/{len(archivos)}] {ruta.name}", flush=True)
         try:
-            fila = resumen_dict(analizar_corrida(ruta))
+            fila = resumen_dict(analizar_corrida(ruta, fuente_angulos=fuente_angulos))
             fila["error"] = None
-        except (ErrorMedicion, Exception) as e:  # noqa: BLE001 - queremos registrar cualquier falla
+        except Exception as e:  # noqa: BLE001 - queremos registrar cualquier falla
             objeto, condicion, repeticion = parsear_nombre(ruta)
             fila = {
                 "archivo": ruta.name,
@@ -75,15 +58,26 @@ def medir_todo(carpeta: Path) -> list[dict]:
                 "cobertura": 0.0,
                 "aceleracion": [0.0, 0.0],
             }
-        ok, motivo = _confiable(fila)
+        ok, motivo = calidad.descartar(fila)
         fila["confiable"] = ok
         fila["motivo_descarte"] = motivo or None
+        fila["ventana_corta"] = calidad.ventana_corta(
+            fila["n_puntos"], fila["recorrido_cm"]
+        )
         filas.append(fila)
     return filas
 
 
-def agregar(filas: list[dict]) -> dict[str, Any]:
-    """Agrupa por objeto y condicion y calcula la dispersion entre repeticiones."""
+def agregar(
+    filas: list[dict], fuente_angulos: str = FUENTE_ANGULOS_DEFAULT
+) -> dict[str, Any]:
+    """Agrupa por objeto y condicion y calcula la dispersion entre repeticiones.
+
+    fuente_angulos tiene que ser la MISMA con la que se midieron las filas. Si
+    no, el agregado contradice a sus propias filas: cada fila trae el theta con
+    el que se calculo su mu, y si aca se usara otro, global.json reportaria un
+    mu que no se deriva de los datos que tiene al lado.
+    """
     ref = cargar_referencia()
     grupos: dict[tuple[str, str], list[dict]] = {}
     for f in filas:
@@ -145,18 +139,29 @@ def agregar(filas: list[dict]) -> dict[str, Any]:
             entrada["error_de_la_media"] = desvio / math.sqrt(len(buenas))
             entrada["dispersion_relativa"] = desvio / media if media else None
 
-            clave_ang = CONDICION_A_ANGULO.get(condicion)
-            if clave_ang:
-                from uncertainties import ufloat, umath
-
-                theta = ref.angulo_rad(clave_ang)
+            if condicion in CONDICION_A_ANGULO:
+                # El theta tiene que ser el mismo con el que se midio cada fila,
+                # no el del laboratorio por defecto: si no, el mu del agregado
+                # no se deriva de los datos que estan a su lado. Las filas de un
+                # grupo comparten objeto y condicion, asi que alcanza con
+                # preguntar por la primera.
+                theta, fuente_theta, _, _ = angulos_para(
+                    ref, buenas[0]["archivo"], objeto, condicion, fuente_angulos
+                )
                 a = ufloat(media, desvio / math.sqrt(len(buenas)))
-                g = 9.81
-                mu = (g * umath.sin(theta) - a) / (g * umath.cos(theta))
+
+                # Las formulas NO se reescriben aca: son las de fisica.py, que
+                # es el unico lugar del proyecto donde vive un modelo fisico y
+                # donde esta el valor de g. Antes este bloque tenia su propio
+                # `g = 9.81` y su propio despeje de mu, o sea una segunda
+                # implementacion de la misma fisica que podia separarse de la
+                # original sin que nada avisara.
+                mu = fisica.mu_dinamico(a, theta)
+                inercia = fisica.factor_inercia_si_rodara(a, theta)
+
                 entrada["angulo_grados"] = [math.degrees(theta.n), math.degrees(theta.s)]
+                entrada["fuente_theta"] = fuente_theta
                 entrada["mu_d_si_desliza"] = [mu.n, mu.s]
-                # 1 + I/(mR^2) si en cambio rodara sin deslizar
-                inercia = g * umath.sin(theta) / a
                 entrada["factor_inercia_si_rueda"] = [inercia.n, inercia.s]
         else:
             entrada["aceleracion_media"] = None
@@ -180,10 +185,12 @@ def agregar(filas: list[dict]) -> dict[str, Any]:
     return {
         "condiciones": condiciones,
         "objetos": objetos,
+        "fuente_angulos": fuente_angulos,
         "totales": {
             "videos": len(filas),
             "confiables": sum(1 for f in filas if f["confiable"]),
             "con_error": sum(1 for f in filas if f.get("error")),
+            "ventana_corta": sum(1 for f in filas if f.get("ventana_corta")),
         },
     }
 
@@ -192,11 +199,20 @@ def main() -> None:
     p = argparse.ArgumentParser(description="Mide todas las corridas y cachea resultados")
     p.add_argument("--carpeta", type=Path, default=CARPETA_VIDEOS)
     p.add_argument("--salida", type=Path, default=SALIDA)
+    p.add_argument(
+        "--angulos",
+        choices=["agente", "laboratorio"],
+        default=FUENTE_ANGULOS_DEFAULT,
+        help="de donde sacar el angulo del plano y el mu estatico (default: agente)",
+    )
     args = p.parse_args()
 
-    print(f"Midiendo {args.carpeta.name}/\n")
-    filas = medir_todo(args.carpeta)
-    glob = agregar(filas)
+    print(f"Midiendo {args.carpeta.name}/ (angulos: {args.angulos})\n")
+    # La MISMA fuente va a las filas y al agregado: es lo que evita que
+    # global.json reporte un mu calculado con un theta distinto del que llevan
+    # las corridas de corridas.json.
+    filas = medir_todo(args.carpeta, fuente_angulos=args.angulos)
+    glob = agregar(filas, fuente_angulos=args.angulos)
 
     args.salida.mkdir(parents=True, exist_ok=True)
     (args.salida / "corridas.json").write_text(

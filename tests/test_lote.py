@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+import calidad
 import lote
 
 
@@ -41,7 +42,7 @@ def lote_de(n: int, objeto: str = "tapa", condicion: str = "4libros",
     for i, a in enumerate(acs[:n], 1):
         f = ficha(archivo=f"{objeto} {condicion} Video{i}.mp4", objeto=objeto,
                   condicion=condicion, repeticion=i, aceleracion=[a, 0.1])
-        ok, motivo = lote._confiable(f)
+        ok, motivo = calidad.descartar(f)
         f["confiable"] = ok
         f["motivo_descarte"] = motivo or None
         filas.append(f)
@@ -55,7 +56,7 @@ def lote_de(n: int, objeto: str = "tapa", condicion: str = "4libros",
 
 @pytest.mark.verde
 def test_una_corrida_sana_pasa_el_filtro() -> None:
-    ok, motivo = lote._confiable(ficha())
+    ok, motivo = calidad.descartar(ficha())
     assert ok and motivo == ""
 
 
@@ -84,11 +85,31 @@ def test_el_error_de_la_media_es_la_dispersion_sobre_raiz_de_n() -> None:
 
 @pytest.mark.verde
 def test_el_agregado_calcula_mu_y_el_factor_de_inercia() -> None:
-    g = lote.agregar(lote_de(5))
+    g = lote.agregar(lote_de(5), fuente_angulos="laboratorio")
     c = next(c for c in g["condiciones"] if c["condicion"] == "4libros")
     assert c["mu_d_si_desliza"][0] > 0
     assert c["factor_inercia_si_rueda"][0] > 1.0
+    # 34,3527 grados es el angulo manuscrito del Grupo 3 para 4 libros:
+    # asin(23,7 / 42). Con fuente_angulos="laboratorio" el agregado tiene que
+    # reproducirlo exactamente.
     assert c["angulo_grados"][0] == pytest.approx(34.3527, abs=1e-3)
+    assert c["fuente_theta"].startswith("laboratorio")
+
+
+@pytest.mark.verde
+def test_el_angulo_del_agregado_es_el_de_la_fuente_pedida() -> None:
+    """El bug que esto previene: el agregado calculaba mu con el angulo del
+    laboratorio aunque las filas se hubieran medido con el del agente, asi que
+    global.json contradecia a corridas.json. Las dos fuentes tienen que dar
+    angulos distintos y cada una decir de donde salio."""
+    lab = lote.agregar(lote_de(5), fuente_angulos="laboratorio")
+    age = lote.agregar(lote_de(5), fuente_angulos="agente")
+    c_lab = next(c for c in lab["condiciones"] if c["condicion"] == "4libros")
+    c_age = next(c for c in age["condiciones"] if c["condicion"] == "4libros")
+    assert lab["fuente_angulos"] == "laboratorio"
+    assert age["fuente_angulos"] == "agente"
+    assert c_lab["angulo_grados"][0] != pytest.approx(c_age["angulo_grados"][0], abs=1e-3)
+    assert c_age["fuente_theta"].startswith("agente")
 
 
 @pytest.mark.verde
@@ -117,7 +138,7 @@ def test_el_agregado_incluye_los_tres_objetos_con_su_mu_estatico() -> None:
     ],
 )
 def test_el_filtro_rechaza_y_dice_por_que(cambio: dict, fragmento: str) -> None:
-    ok, motivo = lote._confiable(ficha(**cambio))
+    ok, motivo = calidad.descartar(ficha(**cambio))
     assert not ok
     assert fragmento in motivo, f"motivo poco claro: {motivo}"
 
@@ -170,11 +191,39 @@ def test_el_angulo_critico_se_marca_no_aplica_y_no_como_falla() -> None:
     assert c["aceleracion_media"] is None
 
 
+@pytest.mark.rojo
+def test_las_filas_son_json_serializables_con_tipos_de_numpy() -> None:
+    """EL bug que esto previene, y que los tests no veian porque las fichas de
+    prueba usan floats de Python: en una corrida real recorrido_cm sale de una
+    cuenta de numpy, asi que `recorrido < umbral` devuelve numpy.bool_ y no
+    bool. json.dumps no lo acepta, y el lote cortaba al escribir corridas.json
+    DESPUES de haber medido los 61 videos."""
+    import numpy as np
+
+    f = ficha(
+        n_puntos=int(np.int64(50)),
+        recorrido_cm=np.float64(25.0),
+        cobertura=np.float64(1.0),
+    )
+    ok, _ = calidad.descartar(f)
+    f["confiable"] = ok
+    f["ventana_corta"] = calidad.ventana_corta(f["n_puntos"], f["recorrido_cm"])
+    assert type(f["ventana_corta"]) is bool, "tiene que ser bool de Python, no numpy"
+    json.dumps(f["ventana_corta"])
+
+
 @pytest.mark.amarillo
 def test_los_umbrales_son_explicitos_y_razonables() -> None:
-    """Estan en el codigo como constantes, no como numeros magicos sueltos."""
-    assert lote.MIN_PUNTOS >= 10, "menos de 10 puntos no sostiene un ajuste cuadratico"
-    assert lote.MIN_RECORRIDO_CM >= 1.0
+    """Estan en calidad.py como constantes, no como numeros magicos sueltos.
+
+    Y los dos niveles tienen que estar ORDENADOS: el umbral de "ventana
+    corta" (aviso) no puede ser mas permisivo que el de descarte, porque
+    entonces habria corridas descartadas que nunca se avisaron.
+    """
+    assert calidad.MIN_PUNTOS_AJUSTE >= 10, "menos de 10 puntos no sostiene un ajuste cuadratico"
+    assert calidad.MIN_RECORRIDO_AJUSTE_CM >= 1.0
+    assert calidad.MIN_PUNTOS_HOLGADO >= calidad.MIN_PUNTOS_AJUSTE
+    assert calidad.MIN_RECORRIDO_HOLGADO_CM >= calidad.MIN_RECORRIDO_AJUSTE_CM
 
 
 @pytest.mark.amarillo
