@@ -63,7 +63,6 @@ class Referencia:
     fps_declarado: int
     objetos: dict[str, Objeto]
     angulos: dict[str, Angulo]
-    inconsistencias: dict
 
     def angulo_rad(self, clave: str) -> Variable:
         return self.angulos[clave].radianes(self.hipotenusa_cm)
@@ -115,7 +114,6 @@ def cargar(archivo: Path | None = None) -> Referencia:
         fps_declarado=d["fps_declarado"],
         objetos=objetos,
         angulos=angulos,
-        inconsistencias=d.get("_inconsistencia_detectada", {}),
     )
 
 
@@ -146,5 +144,6 @@ if __name__ == "__main__":
             f"{math.degrees(tc.s):.2f} grados -> mu_e = {mu:.4f}"
         )
 
-    if ref.inconsistencias:
-        print(f"\n[!] {ref.inconsistencias['que']}")
+    print("\nCALIBRACION ESPACIAL")
+    print(f"  patron (papel rosa): {ref.patron_cm:.2f} cm")
+    print(f"  hipotenusa del plano: {ref.hipotenusa_cm:.2f} cm")

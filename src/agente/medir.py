@@ -26,12 +26,14 @@ from calibracion import calibrar, verificar_escala
 from cinematica import analizar
 from referencia import cargar as cargar_referencia
 from tracking import (
-    PERFILES,
+    deriva_centro_de_masa,
+    fin_de_ventana,
+    perfil as perfil_color,
     proyectar,
-    recortar_fuera_de_rampa,
     seguir,
     sigma_posicion,
     ventana_deslizamiento,
+    verificar_perfiles,
 )
 import fisica
 from inventario import CARPETA_VIDEOS, OBJETO_A_CLAVE, parsear_nombre
@@ -71,6 +73,9 @@ class Corrida:
     sigma_px: float
     sigma_s_m: float
     motivo_fin: str
+    deriva_cm: dict
+    chequeo_angulo: dict
+    avisos_perfil: list[str]
     # cinematica
     t: np.ndarray
     s_m: np.ndarray
@@ -95,12 +100,66 @@ class Corrida:
         return self.condicion not in CONDICION_A_ANGULO
 
 
-def analizar_corrida(ruta: Path) -> Corrida:
-    """Video -> aceleracion y diagnostico. No imprime: devuelve todo."""
+# Tolerancia del control de angulo. Es generosa a proposito: el angulo que se
+# mide en la imagen solo coincide con la inclinacion real si la camara estaba
+# derecha y mirando de costado. Una camara ladeada unos grados ya separa los
+# dos numeros sin que haya ningun error en los datos. Mas de esto es otra cosa.
+TOLERANCIA_ANGULO_GRADOS = 6.0
+
+# Recorrido minimo del objeto seguido EN TODO EL VIDEO. No es un filtro de
+# calidad (ese esta en lote.py sobre la ventana util): es la deteccion de que
+# el tracker esta siguiendo el fondo. El cuerpo recorre 25-37 cm; un objeto
+# quieto del fondo, 1 o 2 cm de ruido de centroide.
+MIN_RECORRIDO_TOTAL_CM = 5.0
+
+
+def _chequear_angulo(cal: Any, theta: Any | None) -> dict:
+    """Contrasta el angulo de la rampa en la imagen contra el del laboratorio.
+
+    El eje de la rampa ya se mide en cada video (calibracion.detectar_eje_rampa,
+    por PCA del papel rosa) pero hasta ahora se usaba SOLO para proyectar s(t):
+    nunca se comparaba con el theta que se usa para la fisica, que viene de
+    altura/hipotenusa medidas a mano. Eran dos numeros de la misma magnitud que
+    nadie confrontaba.
+
+    La comparacion no es exacta -- el angulo de la imagen depende de como estaba
+    parada la camara -- asi que no reemplaza al del laboratorio. Pero una
+    diferencia grande significa una de dos cosas, y las dos importan: la camara
+    estaba muy ladeada, o el archivo esta mal etiquetado y se esta usando el
+    theta de otra condicion.
+    """
+    if theta is None:
+        return {"disponible": False, "motivo": "corrida de angulo critico: no hay theta fijo"}
+    imagen = abs(math.degrees(cal.angulo_rampa_rad))
+    referencia = math.degrees(theta.n)
+    diferencia = imagen - referencia
+    return {
+        "disponible": True,
+        "angulo_imagen_grados": imagen,
+        "angulo_referencia_grados": referencia,
+        "diferencia_grados": diferencia,
+        "coincide": abs(diferencia) <= TOLERANCIA_ANGULO_GRADOS,
+        "nota": (
+            "El angulo de la imagen depende de la orientacion de la camara, asi "
+            "que no reemplaza al del laboratorio. Solo sirve como control grueso."
+        ),
+    }
+
+
+def analizar_corrida(ruta: Path, objeto_forzado: str | None = None) -> Corrida:
+    """Video -> aceleracion y diagnostico. No imprime: devuelve todo.
+
+    objeto_forzado cambia el perfil de color que se usa, dejando el resto
+    igual. El objeto normalmente sale del nombre del archivo; forzarlo sirve
+    para contrastar un perfil contra un video que no le corresponde y
+    comprobar que el pipeline lo rechaza en vez de devolver un numero.
+    """
     partes = parsear_nombre(ruta)
     if partes is None:
         raise ErrorMedicion(f"Nombre no interpretable: {ruta.name}")
     objeto, condicion, repeticion = partes
+    if objeto_forzado is not None:
+        objeto = objeto_forzado
 
     ref = cargar_referencia()
 
@@ -118,7 +177,7 @@ def analizar_corrida(ruta: Path) -> Corrida:
     chequeo = verificar_escala(frame0, cal)
 
     # --- 2. seguimiento ---
-    perfil = PERFILES[objeto]
+    perfil = perfil_color(objeto)
     tray = seguir(ruta, perfil)
     if tray.cobertura < 0.5:
         raise ErrorMedicion(
@@ -127,6 +186,23 @@ def analizar_corrida(ruta: Path) -> Corrida:
         )
 
     frames, s_px, n_px = proyectar(tray, cal.versor_rampa)
+
+    # Guarda contra el peor error de esta etapa: el tracker se engancha a un
+    # objeto QUIETO del fondo y reporta 100% de cobertura. Pasa de verdad --
+    # el rango HSV del jabon tambien matchea la regla de madera, y corrido
+    # sobre un video de la tapa da cobertura perfecta sobre el fondo. La
+    # cobertura no lo detecta; el recorrido si, porque un objeto del fondo no
+    # se mueve. Sin esto el error que veia el usuario era "No se detecto el
+    # arranque del deslizamiento", que no dice donde esta el problema.
+    recorrido_total_cm = float(s_px.max() - s_px.min()) / cal.px_por_cm.n
+    if recorrido_total_cm < MIN_RECORRIDO_TOTAL_CM:
+        raise ErrorMedicion(
+            f"El objeto seguido se movio {recorrido_total_cm:.1f} cm en todo el "
+            f"video (minimo {MIN_RECORRIDO_TOTAL_CM}): el perfil de color de "
+            f"'{objeto}' se engancho a algo quieto del fondo, no al cuerpo. "
+            f"Cobertura {tray.cobertura:.0%}, que por si sola no lo delata."
+        )
+
     sigma_px = sigma_posicion(tray, cal.versor_rampa)
 
     # --- 3. ventana util ---
@@ -134,7 +210,10 @@ def analizar_corrida(ruta: Path) -> Corrida:
         i0, i1 = ventana_deslizamiento(frames, s_px, FPS)
     except ValueError as e:
         raise ErrorMedicion(str(e)) from e
-    i1, motivo_fin = recortar_fuera_de_rampa(n_px, i0, i1)
+    areas = np.array([d.area_px for d in tray.detecciones], dtype=float)
+    i1, motivo_fin = fin_de_ventana(n_px, areas, i0, i1)
+
+    deriva = deriva_centro_de_masa(tray, cal.versor_rampa, i0, i1, FPS)
 
     t = frames[i0:i1] / FPS
     # La escala px/cm es un factor multiplicativo global, no un ruido punto a
@@ -178,6 +257,9 @@ def analizar_corrida(ruta: Path) -> Corrida:
         sigma_px=sigma_px,
         sigma_s_m=sigma_s_m,
         motivo_fin=motivo_fin,
+        deriva_cm=deriva,
+        chequeo_angulo=_chequear_angulo(cal, theta),
+        avisos_perfil=verificar_perfiles(),
         t=t,
         s_m=s_central,
         cin=cin,
@@ -187,6 +269,11 @@ def analizar_corrida(ruta: Path) -> Corrida:
         mu_estatico=mu_e,
         diagnostico=diag,
     )
+
+
+def _fmt(x: float | None) -> str:
+    """Una correlacion que puede no existir (serie constante)."""
+    return "n/d" if x is None else f"{x:+.2f}"
 
 
 def informe_texto(c: Corrida) -> str:
@@ -208,8 +295,17 @@ def informe_texto(c: Corrida) -> str:
             f"(discrepancia {c.chequeo_escala['discrepancia_relativa']:+.1%}, cota inferior)"
         )
 
+    if c.chequeo_angulo.get("disponible"):
+        q = c.chequeo_angulo
+        marca = "" if q["coincide"] else "  [!] REVISAR"
+        lineas.append(
+            f"  angulo en imagen  = {q['angulo_imagen_grados']:.2f} grados vs "
+            f"{q['angulo_referencia_grados']:.2f} de referencia "
+            f"({q['diferencia_grados']:+.2f}){marca}"
+        )
+
     lineas += [
-        "\nSEGUIMIENTO",
+        "\nSEGUIMIENTO (centro de masa de la silueta)",
         f"  cobertura         = {tray.cobertura:.0%} ({len(tray.detecciones)}/{tray.n_frames})",
         f"  sigma de posicion = {c.sigma_px:.2f} px = {1000 * c.sigma_s_m:.2f} mm "
         f"(medido con el cuerpo quieto)",
@@ -217,6 +313,19 @@ def informe_texto(c: Corrida) -> str:
         f"({len(c.t)} puntos, {c.duracion_s:.2f} s)",
         f"  fin de la ventana = {c.motivo_fin}",
         f"  recorrido         = {c.recorrido_cm:.1f} cm",
+    ]
+    if c.deriva_cm.get("disponible"):
+        d = c.deriva_cm
+        lineas += [
+            f"  area de silueta   = {d['area_silueta_mediana_px']:.0f} px "
+            f"(umbral crudo {d['area_umbral_mediana_px']:.0f} px)",
+            f"  corr. area-vel.   = silueta {_fmt(d['correlacion_area_silueta_velocidad'])} "
+            f"| umbral {_fmt(d['correlacion_area_umbral_velocidad'])}",
+            f"  sesgo del umbral  = {d['offset_medio_px']:+.2f} px medio, "
+            f"rango {d['offset_rango_px']:.2f} px, "
+            f"corr. con v {_fmt(d['correlacion_offset_velocidad'])}",
+        ]
+    lineas += [
         "\nCINEMATICA",
         f"  a (ajuste)        = {c.aceleracion:.3f} m/s^2",
         f"     del ajuste {cin.aceleracion.s:.3f} + de la escala "
@@ -262,6 +371,11 @@ def resumen_dict(c: Corrida) -> dict:
         ),
         "veredicto": diag.veredicto if diag else None,
         "advertencias": diag.advertencias if diag else [],
+        # Control del punto seguido: el centro de masa de la silueta contra el
+        # centroide crudo del umbral, que es lo que se usaba antes.
+        "centro_de_masa": c.deriva_cm,
+        "chequeo_angulo": c.chequeo_angulo,
+        "avisos_perfil_color": c.avisos_perfil,
     }
 
 

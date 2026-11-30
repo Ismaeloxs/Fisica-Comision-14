@@ -1,0 +1,76 @@
+{
+  "_fuente": "Calibracion HSV muestreada por el Grupo 3 sobre el primer cuadro de los videos.",
+  "_recibido": "2026-11-29",
+  "_formato": "lower/upper son (H, S, V) de OpenCV: H en 0-179, S y V en 0-255.",
+  "_nota": "Los rangos de color son DATO del laboratorio, no una constante del codigo: se cargan desde aca para que recalibrar sea editar este archivo y volver a correr el lote, sin tocar Python. Los limites de area NO vienen del Grupo 3 (ellos solo muestrearon color): son nuestros, medidos sobre la silueta rellena del objeto, y sirven para descartar componentes que son claramente otra cosa (un libro entero, un reflejo de dos pixeles).",
+  "perfiles": {
+    "post_it_rosa": {
+      "uso": "calibracion",
+      "lower": [
+        153,
+        26,
+        146
+      ],
+      "upper": [
+        171,
+        215,
+        255
+      ],
+      "area_min": 2000,
+      "area_max": 200000,
+      "nota": "Patron de 7,5 cm pegado sobre la rampa. De aca salen px/cm y el eje del movimiento. La S minima de 26 es muy permisiva (entra casi cualquier gris claro), asi que lo que de verdad separa el papel de los libros rojos es el filtro geometrico de calibracion.py: area > area_min y centro en la mitad superior del cuadro."
+    },
+    "tapa": {
+      "uso": "seguimiento",
+      "lower": [
+        94,
+        192,
+        60
+      ],
+      "upper": [
+        119,
+        255,
+        198
+      ],
+      "area_min": 1500,
+      "area_max": 8000,
+      "nota": "Tapon de botella azul. El distractor es el libro AZUL de la pila, mucho mas grande y quieto: tomar 'el componente azul mas grande' devuelve el libro y da una trayectoria plana sin que nada avise. Lo que los separa es la saturacion (tapita S>=192, libro S~156), no el tono (105 contra 109).",
+      "_area_medida": "Limites recalibrados sobre el area de la SILUETA, no del umbral: con los rangos del Grupo 3 la tapita mide ~2900-4400 px deslizando y llega a ~7600 cuando se tumba al dejar la rampa. Con el area_max viejo de 6000 (pensado para el area cruda, mediana ~2150) se perdia el 8% de los cuadros."
+    },
+    "esponja": {
+      "uso": "seguimiento",
+      "lower": [
+        4,
+        133,
+        116
+      ],
+      "upper": [
+        148,
+        195,
+        217
+      ],
+      "area_min": 2000,
+      "area_max": 40000,
+      "nota": "DEGENERADO: H va de 4 a 148, o sea casi toda la rueda de tonos (naranja, amarillo, verde, cian y azul entran todos). Es lo que sale de tomar el minimo y el maximo por canal de un muestreo de pixeles cuando la muestra incluye sombras o fondo. Con este rango el umbral deja de discriminar por color y lo unico que separa a la esponja del resto es el filtro de area. Esta cargado tal como lo paso el Grupo 3; verificar_perfiles() lo reporta en cada corrida.",
+      "sospechoso": true,
+      "_area_medida": "La esponja mide ~14200 px de silueta a 4 libros pero 2800-6900 a 3 libros: esa inconsistencia es el rango de tono degenerado agarrando objetos distintos segun el cuadro, no la esponja cambiando de tamano."
+    },
+    "jabon": {
+      "uso": "seguimiento",
+      "lower": [
+        14,
+        95,
+        105
+      ],
+      "upper": [
+        21,
+        157,
+        246
+      ],
+      "area_min": 2000,
+      "area_max": 40000,
+      "nota": "EL DIFICIL: crema palido sobre pared blanca y regla de madera, que caen en el mismo tono (H~14-21). El rango es estrecho en S (95-157), que es justamente lo que lo distingue del fondo, pero deja poco margen: por eso la cobertura se cae al 57-65% en los angulos chicos.",
+      "_area_medida": "El jabon mide ~8600-9400 px de silueta. OJO: este rango tambien matchea la regla de madera y la pared. Corrido sobre un video de la tapa da 100% de cobertura siguiendo un objeto QUIETO del fondo, asi que la cobertura alta no prueba que el seguimiento sea del objeto correcto."
+    }
+  }
+}

@@ -66,7 +66,7 @@ def test_el_eje_de_la_rampa_sale_del_papel_y_no_de_la_mesa(frame0: np.ndarray) -
 
 @pytest.mark.verde
 def test_el_tracker_sigue_la_tapita_en_todos_los_cuadros(un_video: Path) -> None:
-    tray = tracking.seguir(un_video, tracking.PERFILES["tapa"])
+    tray = tracking.seguir(un_video, tracking.perfil("tapa"))
     assert tray.cobertura > 0.95, f"cobertura {tray.cobertura:.0%}"
 
 
@@ -112,11 +112,28 @@ def test_un_cuadro_sin_papel_rosa_falla_claro() -> None:
 
 
 @pytest.mark.rojo
-def test_el_perfil_equivocado_da_cobertura_baja(un_video: Path) -> None:
-    """Buscar el jabon en el video de la tapa no puede devolver una trayectoria
-    como si nada."""
-    tray = tracking.seguir(un_video, tracking.PERFILES["jabon"])
-    assert tray.cobertura < 0.9 or len(tray.detecciones) == 0
+def test_el_perfil_equivocado_lo_rechaza_el_recorrido_no_la_cobertura(
+    un_video: Path,
+) -> None:
+    """Buscar el jabon en el video de la tapa no puede devolver un numero.
+
+    Este test cambio de criterio y vale la pena saber por que. Antes verificaba
+    que la cobertura cayera por debajo del 90%. Con los rangos HSV del Grupo 3
+    eso ya no alcanza: el rango del jabon (H 14-21, crema palido) tambien
+    matchea la regla de madera del fondo, asi que corrido sobre el video de la
+    tapa da **100% de cobertura** siguiendo un objeto QUIETO.
+
+    O sea: la cobertura alta no prueba que el seguimiento sea del objeto
+    correcto. Lo que si lo delata es el recorrido, porque un objeto del fondo
+    no se mueve: 1,6 cm contra los 37 cm de la tapita. analizar_corrida() lo
+    corta con ese criterio y dice que se engancho al fondo.
+    """
+    tray = tracking.seguir(un_video, tracking.perfil("jabon"))
+    # se documenta el hecho incomodo: la cobertura NO lo detecta
+    assert tray.cobertura > 0.9, "cambio la escena: este test asumia cobertura alta"
+
+    with pytest.raises(ErrorMedicion, match="quieto del fondo"):
+        analizar_corrida(un_video, objeto_forzado="jabon")
 
 
 @pytest.mark.rojo
@@ -182,30 +199,119 @@ def test_el_control_de_escala_contra_la_rampa_queda_por_debajo(frame0: np.ndarra
     assert chequeo["px_por_cm_rampa"] < cal.px_por_cm.n
 
 
-@pytest.mark.amarillo
-def test_la_deteccion_se_degrada_con_la_velocidad(corrida) -> None:  # noqa: ANN001
-    """Limitacion medida: el area detectada CAE a medida que el cuerpo acelera.
+@pytest.mark.verde
+def test_el_centro_de_masa_queda_medido_contra_el_umbral(corrida) -> None:  # noqa: ANN001
+    """Cada corrida reporta cuanto se separa el punto seguido del viejo.
 
-    Es desenfoque de movimiento. A 120 fps el cuerpo rapido se estira en el
-    cuadro, baja la saturacion del borde y menos pixeles pasan el umbral HSV.
-    Dentro de la ventana util el area va de ~2200 a ~1300 px con una
-    correlacion de -0.65 contra la velocidad.
-
-    Importa por dos razones:
-      - Explica por que el sigma medido con el cuerpo QUIETO subestima el error
-        real y el chi2 sale alto: al centroide de un blob mas chico y corrido lo
-        afecta mas el ruido.
-      - Invalida usar el area como medida de perspectiva. El area esta
-        confundida con la velocidad, asi que de su variacion NO se puede
-        concluir cuanto aporta la perspectiva a la escala.
+    No se afirma que la diferencia sea grande: en la tapita NO lo es. Con los
+    rangos del Grupo 3 el umbral agarra la tapita casi completa, asi que su
+    centroide y el centro de masa de la silueta caen a menos de 1 px. Lo que
+    importa es que la diferencia este MEDIDA en cada corrida en vez de
+    supuesta, que es lo que no pasaba antes.
     """
-    det = corrida.tray.detecciones[corrida.i0 : corrida.i1]
-    areas = np.array([d.area_px for d in det], dtype=float)
-    v = np.abs(np.gradient(corrida.s_m, corrida.t))
-    n = min(len(areas), len(v))
-    correlacion = float(np.corrcoef(areas[:n], v[:n])[0, 1])
-    assert correlacion < -0.3, (
-        f"la correlacion area-velocidad dio {correlacion:+.2f}: si subio, puede "
-        "ser que se haya mitigado el desenfoque (buena noticia, actualizar "
-        "hallazgos.md) o que el tracker cambie de objeto"
+    d = corrida.deriva_cm
+    assert d["disponible"], d.get("motivo")
+    for clave in (
+        "offset_medio_px",
+        "offset_rango_px",
+        "correlacion_area_silueta_velocidad",
+        "correlacion_area_umbral_velocidad",
+    ):
+        assert clave in d
+    assert abs(d["offset_medio_px"]) < 100.0, "el umbral y la silueta no son el mismo objeto"
+
+
+@pytest.mark.verde
+@pytest.mark.video
+def test_el_centro_de_masa_arregla_el_seguimiento_de_la_esponja(
+    carpeta_videos: Path,
+) -> None:
+    """Donde seguir el centro de masa cambia el resultado: la esponja.
+
+    Es el caso que justifica la correccion, y los numeros son estos (medidos
+    sobre Esponja 4Libros Video1, ventana util de 69 puntos):
+
+        area del umbral crudo : 3964 - 10107 px  -> varia 2,55 veces
+        area de la silueta    : 14230 - 14611 px -> varia 1,03 veces
+
+    El umbral pierde y recupera DOS TERCIOS del cuerpo a lo largo de la
+    ventana, asi que su centroide se pasea: el offset contra el centro de masa
+    tiene un rango de ~37 px, que a 27 px/cm son casi 1,4 cm de corrimiento
+    dentro de una ventana donde el cuerpo recorre 24 cm. Ese corrimiento
+    entraba entero en s(t) y de ahi en la aceleracion.
+
+    En la tapita, en cambio, la correccion es neutra (offset < 1 px): el
+    beneficio no es uniforme y conviene no exagerarlo.
+    """
+    ruta = carpeta_videos / "Esponja 4Libros Video1.mp4"
+    if not ruta.is_file():
+        pytest.skip(f"falta {ruta.name}")
+    c = analizar_corrida(ruta)
+    d = c.deriva_cm
+    assert d["disponible"]
+
+    det = c.tray.detecciones[c.i0 : c.i1]
+    silueta = np.array([x.area_px for x in det], dtype=float)
+    umbral = np.array([x.area_umbral for x in det], dtype=float)
+    var_silueta = silueta.max() / silueta.min()
+    var_umbral = umbral.max() / umbral.min()
+
+    assert var_umbral > 1.8, (
+        f"el area del umbral solo varia {var_umbral:.2f}x: si bajo, cambio algo "
+        "en la deteccion y este test ya no esta midiendo lo que dice"
+    )
+    assert var_silueta < 1.3, (
+        f"el area de la silueta varia {var_silueta:.2f}x: la reconstruccion "
+        "dejo de estabilizar al cuerpo"
+    )
+    assert d["offset_rango_px"] > 10.0, (
+        f"el offset umbral-CM solo barre {d['offset_rango_px']:.1f} px: era el "
+        "sesgo que esta correccion venia a sacar"
+    )
+
+
+@pytest.mark.amarillo
+def test_el_area_todavia_depende_de_la_velocidad(corrida) -> None:  # noqa: ANN001
+    """Limitacion que la correccion NO elimina, contra lo que podria parecer.
+
+    El desenfoque de movimiento sigue ahi: en la tapita el area de la silueta
+    todavia correlaciona ~-0,6 con la velocidad y varia ~1,2 veces dentro de la
+    ventana. Reconstruir la silueta tapa huecos y mordidas concavas, pero si el
+    umbral pierde un borde entero el casco convexo tambien sale mas chico.
+
+    Por eso siguen valiendo las dos consecuencias documentadas en
+    hallazgos.md §4:
+      - el sigma medido con el cuerpo QUIETO subestima el error real, y de ahi
+        el chi2 reducido alto;
+      - del area NO se puede deducir cuanto aporta la perspectiva a la escala,
+        porque area y velocidad estan confundidas.
+    """
+    d = corrida.deriva_cm
+    assert d["disponible"]
+    corr = d["correlacion_area_silueta_velocidad"]
+    assert corr is not None
+    assert corr < -0.2, (
+        f"la correlacion area-velocidad dio {corr:+.2f}: si se fue a cero, se "
+        "mitigo el desenfoque (buena noticia: actualizar hallazgos.md §4)"
+    )
+
+
+@pytest.mark.verde
+def test_la_ventana_termina_antes_de_que_el_cuerpo_deje_la_rampa(corrida) -> None:  # noqa: ANN001
+    """Incluir el tramo posterior a la salida arruina el ajuste.
+
+    Medido sobre este mismo video: estirar la ventana 12 cuadros mas alla de la
+    salida baja la aceleracion ajustada de 2,24 a 1,30 m/s^2 y multiplica por
+    cuatro el residuo, porque el ajuste cuadratico promedia el tramo acelerado
+    de la rampa con el tramo frenado de la mesa.
+
+    El corte lo decide tracking.fin_de_ventana() combinando dos senales (el
+    despegue del eje y el salto de area al tumbarse) y tomando la primera.
+    """
+    areas = np.array([d.area_px for d in corrida.tray.detecciones], dtype=float)
+    base = float(np.median(areas[corrida.i0 : corrida.i0 + 15]))
+    dentro = areas[corrida.i0 : corrida.i1]
+    assert dentro.max() <= base * 1.35, (
+        f"dentro de la ventana el area llega a {dentro.max() / base:.2f}x la de "
+        "base: quedo adentro el cuadro en que el cuerpo se tumba"
     )

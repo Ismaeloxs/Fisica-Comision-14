@@ -12,6 +12,12 @@ movimiento y sus bordes son nitidos. Los extremos de la regla, en cambio, se
 pierden (el de arriba queda tapado por el papel, el de abajo se mete contra la
 mesa), asi que medir sus 42 cm en pixeles da un valor poco confiable.
 Ver verificar_escala() para el contraste entre ambos.
+
+Ni el rango de color del papel ni su largo estan escritos aca: el rango sale de
+datos/referencia/hsv_grupo3.json y el largo de datos/referencia/laboratorio.json,
+que son las dos fuentes de dato del laboratorio. Antes el largo estaba
+hardcodeado en 7.5 y tambien en laboratorio.json, o sea el mismo numero en dos
+lugares que podian separarse sin que nada avisara.
 """
 
 from __future__ import annotations
@@ -21,17 +27,14 @@ from dataclasses import dataclass
 
 import cv2
 import numpy as np
-from uncertainties import ufloat
 from uncertainties.core import Variable
 
-# El papel rosa: magenta saturado. Los libros rojos caen cerca en tono, asi que
-# ademas se exige que el componente este en la mitad superior del cuadro.
-HSV_ROSA_MIN = (150, 80, 100)
-HSV_ROSA_MAX = (179, 255, 255)
+from referencia import cargar as cargar_referencia
+from tracking import perfil as perfil_color
 
-LARGO_PAPEL_CM = 7.5
-SIGMA_PAPEL_CM = 0.1
-LARGO_RAMPA_CM = 42.0
+# El largo de la rampa tampoco se repite aca: es la hipotenusa que midio el
+# laboratorio, el mismo numero del que salen los tres angulos.
+
 
 
 @dataclass(frozen=True)
@@ -49,15 +52,12 @@ class Calibracion:
             [math.cos(self.angulo_rampa_rad), math.sin(self.angulo_rampa_rad)]
         )
 
-    def a_metros(self, px: float | np.ndarray):
-        """Convierte una longitud en pixeles a metros."""
-        return px / self.px_por_cm / 100.0
-
 
 def _blob_papel(frame: np.ndarray) -> tuple[np.ndarray, np.ndarray, int, tuple[float, float]]:
     """Pixeles del papel rosa de calibracion. Devuelve (xs, ys, area, centro)."""
+    p = perfil_color("post_it_rosa")
     hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
-    mascara = cv2.inRange(hsv, HSV_ROSA_MIN, HSV_ROSA_MAX)
+    mascara = cv2.inRange(hsv, p.hsv_min, p.hsv_max)
     mascara = cv2.morphologyEx(mascara, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
 
     n, etiquetas, stats, centros = cv2.connectedComponentsWithStats(mascara)
@@ -65,8 +65,10 @@ def _blob_papel(frame: np.ndarray) -> tuple[np.ndarray, np.ndarray, int, tuple[f
     mejor, mejor_area = None, 0
     for i in range(1, n):
         area = int(stats[i, cv2.CC_STAT_AREA])
-        # el papel esta en la mitad superior; los libros rojos, abajo
-        if area > 2000 and centros[i][1] < alto * 0.45 and area > mejor_area:
+        # el papel esta en la mitad superior; los libros rojos, abajo. Con el
+        # rango del Grupo 3 (S>=26) este filtro geometrico es lo unico que
+        # separa el papel del resto de la escena clara.
+        if area > p.area_min and centros[i][1] < alto * 0.45 and area > mejor_area:
             mejor, mejor_area = i, area
     if mejor is None:
         raise ValueError("No se encontro el papel rosa de calibracion")
@@ -114,12 +116,14 @@ def detectar_papel(frame: np.ndarray, eje_rad: float) -> tuple[float, int, tuple
 
 
 def calibrar(frame: np.ndarray) -> Calibracion:
+    from uncertainties import ufloat
+
     eje = detectar_eje_rampa(frame)
     largo_px, area, centro = detectar_papel(frame, eje)
 
     # sigma del largo en pixeles: el borde del papel se resuelve a ~2 px por lado
     largo_u = ufloat(largo_px, 3.0)
-    papel_u = ufloat(LARGO_PAPEL_CM, SIGMA_PAPEL_CM)
+    papel_u = cargar_referencia().patron_cm
 
     return Calibracion(
         px_por_cm=largo_u / papel_u,
@@ -142,6 +146,12 @@ def verificar_escala(frame: np.ndarray, cal: Calibracion) -> dict:
     lineas = cv2.HoughLinesP(
         bordes, 1, np.pi / 360, threshold=80, minLineLength=250, maxLineGap=25
     )
+    # HoughLinesP devuelve None, no un array vacio, cuando no encuentra ninguna
+    # recta. Pasarselo a np.asarray().reshape(-1, 4) tiraba ValueError y
+    # volteaba toda la medicion por un control que es opcional.
+    if lineas is None:
+        return {"disponible": False, "motivo": "no se detectaron rectas largas en el cuadro"}
+
     u = cal.versor_rampa
     eje_grados = math.degrees(cal.angulo_rampa_rad)
     proyecciones = []
@@ -153,10 +163,14 @@ def verificar_escala(frame: np.ndarray, cal: Calibracion) -> dict:
             proyecciones += [x1 * u[0] + y1 * u[1], x2 * u[0] + y2 * u[1]]
 
     if not proyecciones:
-        return {"disponible": False}
+        return {
+            "disponible": False,
+            "motivo": "ninguna recta larga es paralela al eje del papel",
+        }
 
     largo_rampa_px = max(proyecciones) - min(proyecciones)
-    px_cm_rampa = largo_rampa_px / LARGO_RAMPA_CM
+    largo_rampa_cm = cargar_referencia().hipotenusa_cm.n
+    px_cm_rampa = largo_rampa_px / largo_rampa_cm
     discrepancia = (cal.px_por_cm.n - px_cm_rampa) / px_cm_rampa
 
     return {
@@ -164,6 +178,7 @@ def verificar_escala(frame: np.ndarray, cal: Calibracion) -> dict:
         "px_por_cm_papel": cal.px_por_cm.n,
         "px_por_cm_rampa": px_cm_rampa,
         "largo_rampa_px": largo_rampa_px,
+        "largo_rampa_cm": largo_rampa_cm,
         "discrepancia_relativa": discrepancia,
         "nota": (
             "La rampa es cota inferior: sus extremos quedan ocultos, asi que "

@@ -1,23 +1,58 @@
-"""Seguimiento del cuerpo que desliza.
+"""Seguimiento del CENTRO DE MASA del cuerpo que desliza.
 
-Cada objeto tiene su propio perfil de color. Los umbrales NO son arbitrarios:
-salen de muestrear el objeto y sus distractores en el primer cuadro.
+Que punto se sigue no es un detalle de implementacion: es el punto cuya
+aceleracion despues se mete en a = g(sen@ - mu cos@). Esa ecuacion es la del
+centro de masa, asi que el punto seguido tiene que ser el centro de masa.
 
-El caso que obliga a ajustar fino es la tapita: en la pila de libros hay un
-libro AZUL, mucho mas grande que ella. Tomar "el componente azul mas grande"
-devuelve el libro, que ademas esta quieto, asi que el error no es evidente:
-da una trayectoria perfectamente plana. Lo que los separa no es el tono (105
-contra 109, indistinguibles) sino la saturacion y el brillo: la tapita es
-plastico brillante (S~239, V~157) y el libro es tela mate (S~156, V~85).
+El metodo anterior seguia el centroide de los pixeles que pasaban el umbral
+HSV, y eso NO es el centro de masa. La diferencia esta medida en
+hallazgos.md §4: dentro de la ventana util el area detectada caia de ~2200 a
+~1300 px, con correlacion -0,65 contra la velocidad. La causa es el desenfoque
+de movimiento: a 120 fps el cuerpo rapido se estira en el cuadro, el borde
+pierde saturacion y esos pixeles dejan de pasar el umbral. Como el barrido no
+es simetrico (el desenfoque arrastra el borde de atras), el centroide de lo que
+sobrevive se corre respecto del centro real, y el corrimiento depende de la
+velocidad. Un sesgo que depende de la velocidad entra directo en el ajuste de
+s(t) y ensucia la aceleracion.
+
+La correccion: reconstruir la SILUETA del cuerpo antes de sacar el centroide.
+
+  1. cierre morfologico: vuelve a pegar el borde que el desenfoque desaturo.
+  2. relleno de huecos: un brillo especular en el medio del objeto abre un
+     agujero en la mascara y corre el centroide hacia el lado opuesto.
+  3. casco convexo: los tres cuerpos (tapon, esponja, jabon) son convexos, asi
+     que cualquier mordida concava del umbral es un artefacto, no la forma del
+     objeto. El casco la devuelve.
+  4. momentos de imagen de la silueta rellena: cx = M10/M00, cy = M01/M00. Eso
+     es literalmente el centro de masa de la silueta, y para un cuerpo
+     homogeneo y convexo es la proyeccion de su centro de masa.
+
+Lo que esto NO arregla: si el umbral se come un tercio entero del cuerpo, el
+casco tambien sale mas chico y su centro tambien se corre. Por eso cada
+deteccion guarda TAMBIEN el centroide crudo del umbral, y
+deriva_centro_de_masa() informa cuanto se separan y si esa separacion
+correlaciona con la velocidad. El sesgo queda medido, no supuesto.
+
+Los rangos HSV son dato del laboratorio y se cargan de
+datos/referencia/hsv_grupo3.json, no se hardcodean aca.
 """
 
 from __future__ import annotations
 
-import math
+import json
 from dataclasses import dataclass
+from functools import lru_cache
+from pathlib import Path
 
 import cv2
 import numpy as np
+
+RAIZ = Path(__file__).resolve().parents[2]
+ARCHIVO_PERFILES = RAIZ / "datos" / "referencia" / "hsv_grupo3.json"
+
+# Un rango de tono mas ancho que esto ya no discrimina por color: sobre los
+# 180 grados de H de OpenCV, 90 es media rueda.
+H_SOSPECHOSO = 90
 
 
 @dataclass(frozen=True)
@@ -29,50 +64,97 @@ class PerfilColor:
     hsv_max: tuple[int, int, int]
     area_min: int
     area_max: int
+    uso: str = "seguimiento"
     nota: str = ""
+    sospechoso: bool = False
+
+    @property
+    def ancho_h(self) -> int:
+        return self.hsv_max[0] - self.hsv_min[0]
+
+    def problema(self) -> str | None:
+        """Por que este perfil no deberia discriminar por color, si aplica."""
+        if self.ancho_h > H_SOSPECHOSO:
+            return (
+                f"el rango de tono de '{self.nombre}' abarca H {self.hsv_min[0]}-"
+                f"{self.hsv_max[0]} ({self.ancho_h} de 180): no discrimina por "
+                f"color, el objeto queda separado solo por el area"
+            )
+        if self.hsv_min[1] < 40:
+            return (
+                f"la saturacion minima de '{self.nombre}' es {self.hsv_min[1]}: "
+                f"entran grises y fondo claro"
+            )
+        return None
 
 
-PERFILES: dict[str, PerfilColor] = {
-    "tapa": PerfilColor(
-        nombre="tapa",
-        hsv_min=(98, 200, 110),
-        hsv_max=(118, 255, 255),
-        area_min=800,
-        area_max=6000,
-        nota=(
-            "S>=200 y V>=110 separan la tapita (plastico brillante) del libro "
-            "azul de la pila (tela mate, S~156 V~85). Medido sobre el cuadro 0."
-        ),
-    ),
-    "esponja": PerfilColor(
-        nombre="esponja",
-        hsv_min=(20, 120, 120),
-        hsv_max=(40, 255, 255),
-        area_min=2000,
-        area_max=40000,
-        nota="Amarillo saturado. PENDIENTE de verificar contra la regla de madera (H~14).",
-    ),
-    "jabon": PerfilColor(
-        nombre="jabon",
-        hsv_min=(18, 30, 150),
-        hsv_max=(38, 120, 255),
-        area_min=2000,
-        area_max=40000,
-        nota=(
-            "EL DIFICIL: crema palido, poco saturado, sobre pared blanca y "
-            "regla de madera. El umbral de color probablemente NO alcance; "
-            "este objeto seguramente necesite CSRT o diferencia de cuadros."
-        ),
-    ),
-}
+class ErrorPerfiles(RuntimeError):
+    """El archivo de perfiles HSV falta o esta mal formado."""
+
+
+@lru_cache(maxsize=4)
+def cargar_perfiles(archivo: Path | None = None) -> dict[str, PerfilColor]:
+    """Lee los rangos HSV del laboratorio. Cacheado: se abre una vez por corrida."""
+    archivo = archivo or ARCHIVO_PERFILES
+    if not archivo.is_file():
+        raise ErrorPerfiles(f"Falta {archivo}: ahi viven los rangos HSV del Grupo 3")
+    try:
+        datos = json.loads(archivo.read_text(encoding="utf-8"))["perfiles"]
+    except (json.JSONDecodeError, KeyError) as e:
+        raise ErrorPerfiles(f"{archivo.name} no tiene la forma esperada: {e}") from e
+
+    perfiles: dict[str, PerfilColor] = {}
+    for nombre, p in datos.items():
+        perfiles[nombre] = PerfilColor(
+            nombre=nombre,
+            hsv_min=tuple(p["lower"]),
+            hsv_max=tuple(p["upper"]),
+            area_min=int(p["area_min"]),
+            area_max=int(p["area_max"]),
+            uso=p.get("uso", "seguimiento"),
+            nota=p.get("nota", ""),
+            sospechoso=bool(p.get("sospechoso", False)),
+        )
+    return perfiles
+
+
+def perfil(nombre: str) -> PerfilColor:
+    """El perfil de un objeto, con un error legible si no esta."""
+    perfiles = cargar_perfiles()
+    if nombre not in perfiles:
+        raise ErrorPerfiles(
+            f"no hay perfil de color para '{nombre}'. Hay: {sorted(perfiles)}"
+        )
+    return perfiles[nombre]
+
+
+def verificar_perfiles() -> list[str]:
+    """Los problemas de los perfiles cargados, para avisar en cada corrida."""
+    return [p for p in (x.problema() for x in cargar_perfiles().values()) if p]
 
 
 @dataclass
 class Deteccion:
+    """Donde esta el cuerpo en un cuadro.
+
+    x_px/y_px son el CENTRO DE MASA (centroide de la silueta reconstruida) y
+    son los que se usan para la fisica. x_umbral/y_umbral son el centroide
+    crudo de los pixeles que pasaron el umbral, y estan solo para medir cuanto
+    sesgo tenia el metodo anterior.
+    """
+
     frame: int
     x_px: float
     y_px: float
     area_px: int
+    x_umbral: float
+    y_umbral: float
+    area_umbral: int
+
+    @property
+    def deriva_px(self) -> float:
+        """Cuanto se separa el centroide del umbral del centro de masa."""
+        return float(np.hypot(self.x_px - self.x_umbral, self.y_px - self.y_umbral))
 
 
 @dataclass
@@ -86,13 +168,57 @@ class Trayectoria:
         return len(self.detecciones) / self.n_frames if self.n_frames else 0.0
 
 
+# El nucleo del cierre es mas grande que el de la apertura a proposito: la
+# apertura tiene que borrar motas de pocos pixeles, el cierre tiene que tapar
+# el hueco que deja un brillo especular, que es bastante mas ancho.
+_NUCLEO_APERTURA = np.ones((5, 5), np.uint8)
+_NUCLEO_CIERRE = np.ones((9, 9), np.uint8)
+
+
+def silueta(mascara: np.ndarray) -> np.ndarray | None:
+    """Reconstruye la silueta convexa y rellena de una mascara de un objeto.
+
+    Devuelve una mascara nueva, o None si no quedo contorno. Los pasos son los
+    del encabezado del modulo: cerrar, rellenar huecos, casco convexo.
+    """
+    cerrada = cv2.morphologyEx(mascara, cv2.MORPH_CLOSE, _NUCLEO_CIERRE)
+    # RETR_EXTERNAL ignora los contornos interiores, que es exactamente lo que
+    # significa "rellenar huecos": el agujero del brillo especular no aparece.
+    contornos, _ = cv2.findContours(cerrada, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    if not contornos:
+        return None
+    mayor = max(contornos, key=cv2.contourArea)
+    rellena = np.zeros_like(mascara)
+    cv2.drawContours(rellena, [cv2.convexHull(mayor)], -1, 255, thickness=cv2.FILLED)
+    return rellena
+
+
+def centro_de_masa(mascara: np.ndarray) -> tuple[float, float, int] | None:
+    """Centro de masa de la silueta de un objeto. Devuelve (cx, cy, area).
+
+    Es el centroide de los momentos de imagen de la silueta rellena, que para
+    un cuerpo homogeneo y convexo es la proyeccion de su centro de masa.
+    """
+    rellena = silueta(mascara)
+    if rellena is None:
+        return None
+    m = cv2.moments(rellena, binaryImage=True)
+    if m["m00"] <= 0:
+        return None
+    return m["m10"] / m["m00"], m["m01"] / m["m00"], int(m["m00"])
+
+
 def seguir(ruta, perfil: PerfilColor) -> Trayectoria:
-    """Recorre el video y devuelve el centroide del objeto en cada cuadro."""
+    """Recorre el video y devuelve el centro de masa del objeto en cada cuadro.
+
+    El filtro de area se aplica sobre la silueta RELLENA, no sobre los pixeles
+    que pasaron el umbral: es el area del objeto, que no deberia cambiar con la
+    velocidad, y por lo tanto es un criterio estable.
+    """
     cap = cv2.VideoCapture(str(ruta))
     if not cap.isOpened():
         raise ValueError(f"No se pudo abrir {ruta}")
 
-    nucleo = np.ones((5, 5), np.uint8)
     detecciones: list[Deteccion] = []
     i = 0
     try:
@@ -102,17 +228,38 @@ def seguir(ruta, perfil: PerfilColor) -> Trayectoria:
                 break
             hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
             mascara = cv2.inRange(hsv, perfil.hsv_min, perfil.hsv_max)
-            mascara = cv2.morphologyEx(mascara, cv2.MORPH_OPEN, nucleo)
+            mascara = cv2.morphologyEx(mascara, cv2.MORPH_OPEN, _NUCLEO_APERTURA)
 
-            n, _, stats, centros = cv2.connectedComponentsWithStats(mascara)
-            mejor, mejor_area = None, 0
+            n, etiquetas, stats, centros = cv2.connectedComponentsWithStats(mascara)
+            # Se evalua cada componente por el area de su SILUETA, no por los
+            # pixeles crudos: con desenfoque los crudos se caen por debajo de
+            # area_min y el objeto desaparece justo cuando va mas rapido.
+            mejor = None
             for j in range(1, n):
-                area = int(stats[j, cv2.CC_STAT_AREA])
-                if perfil.area_min <= area <= perfil.area_max and area > mejor_area:
-                    mejor, mejor_area = j, area
+                if int(stats[j, cv2.CC_STAT_AREA]) < perfil.area_min // 4:
+                    continue  # mota: no vale ni reconstruirle la silueta
+                componente = np.where(etiquetas == j, 255, 0).astype(np.uint8)
+                cm = centro_de_masa(componente)
+                if cm is None:
+                    continue
+                cx, cy, area = cm
+                if not (perfil.area_min <= area <= perfil.area_max):
+                    continue
+                if mejor is None or area > mejor[2]:
+                    mejor = (cx, cy, area, j)
+
             if mejor is not None:
+                cx, cy, area, j = mejor
                 detecciones.append(
-                    Deteccion(i, float(centros[mejor][0]), float(centros[mejor][1]), mejor_area)
+                    Deteccion(
+                        frame=i,
+                        x_px=cx,
+                        y_px=cy,
+                        area_px=area,
+                        x_umbral=float(centros[j][0]),
+                        y_umbral=float(centros[j][1]),
+                        area_umbral=int(stats[j, cv2.CC_STAT_AREA]),
+                    )
                 )
             i += 1
     finally:
@@ -124,7 +271,7 @@ def seguir(ruta, perfil: PerfilColor) -> Trayectoria:
 def proyectar(
     tray: Trayectoria, versor: np.ndarray
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Reduce la trayectoria 2D a coordenadas del plano inclinado.
+    """Reduce la trayectoria 2D del centro de masa a coordenadas del plano.
 
     Devuelve (frames, s, n): s a lo largo de la rampa y n perpendicular a ella.
     La perpendicular no se descarta: mientras el cuerpo esta sobre la rampa es
@@ -141,36 +288,144 @@ def proyectar(
     return frames, s, n
 
 
-def recortar_fuera_de_rampa(
+def deriva_centro_de_masa(
+    tray: Trayectoria, versor: np.ndarray, i0: int, i1: int, fps: float
+) -> dict:
+    """Cuanto sesgo tenia seguir el umbral en vez del centro de masa.
+
+    Proyecta las dos trayectorias (CM y umbral crudo) sobre el eje de la rampa
+    y mide la diferencia y su correlacion contra la velocidad. Es el control de
+    que la correccion sirvio: si el area de la silueta ya no correlaciona con
+    la velocidad pero la del umbral si, el sesgo estaba donde deciamos.
+    """
+    if i1 - i0 < 6:
+        return {"disponible": False, "motivo": "ventana demasiado corta"}
+
+    dets = tray.detecciones[i0:i1]
+    cm = np.array([[d.x_px, d.y_px] for d in dets])
+    um = np.array([[d.x_umbral, d.y_umbral] for d in dets])
+    s_cm = cm @ versor
+    s_um = um @ versor
+    offset = s_um - s_cm  # cuanto adelanta el umbral al centro de masa
+
+    t = np.array([d.frame for d in dets]) / fps
+    v = np.gradient(s_cm, t)
+    area_silueta = np.array([float(d.area_px) for d in dets])
+    area_umbral = np.array([float(d.area_umbral) for d in dets])
+
+    def corr(a: np.ndarray) -> float | None:
+        if np.std(a) == 0 or np.std(v) == 0:
+            return None
+        return float(np.corrcoef(a, np.abs(v))[0, 1])
+
+    return {
+        "disponible": True,
+        "offset_medio_px": float(np.mean(offset)),
+        "offset_rango_px": float(np.ptp(offset)),
+        # Lo que importa: un offset constante no sesga la aceleracion (se va en
+        # las diferencias). Uno que crece con la velocidad, si.
+        "correlacion_offset_velocidad": corr(offset),
+        "correlacion_area_silueta_velocidad": corr(area_silueta),
+        "correlacion_area_umbral_velocidad": corr(area_umbral),
+        "area_silueta_mediana_px": float(np.median(area_silueta)),
+        "area_umbral_mediana_px": float(np.median(area_umbral)),
+    }
+
+
+MIN_PUNTOS_VENTANA = 15
+
+
+def _fin_por_perpendicular(
     n: np.ndarray, i0: int, i1: int, k_sigma: float = 6.0, n_base: int = 12, piso_px: float = 12.0
 ) -> tuple[int, str]:
-    """Adelanta el fin de la ventana al cuadro en que el cuerpo deja la rampa.
+    """Fin de ventana por despegue del eje de la rampa.
 
-    Mientras desliza, la distancia del centroide al eje de la rampa es
+    Mientras desliza, la distancia del centro de masa al eje de la rampa es
     constante (es media altura del cuerpo). Cuando cae a la mesa, se despega.
+
+    Piso absoluto: con el cuerpo casi quieto la dispersion perpendicular es de
+    decimas de pixel, y k_sigma veces eso dispara con cualquier deriva normal
+    del centroide. Despegarse de la rampa significa varios pixeles.
     """
     tramo = n[i0 : min(i0 + n_base, i1)]
     if len(tramo) < 4:
         return i1, "sin datos para el control perpendicular"
     base = float(np.median(tramo))
     sigma = float(np.std(tramo, ddof=1)) or 1.0
-    # Piso absoluto: con el cuerpo casi quieto la dispersion perpendicular es
-    # de decimas de pixel, y k_sigma veces eso dispara con cualquier deriva
-    # normal del centroide (el blob cambia de forma al moverse). Despegarse de
-    # la rampa de verdad significa varios pixeles.
     umbral = max(k_sigma * sigma, piso_px)
     for k in range(i0 + n_base, i1):
         if abs(n[k] - base) > umbral:
-            return max(i0 + 10, k - 2), f"deja la rampa en el indice {k} (umbral {umbral:.1f} px)"
-    return i1, "no se detecta salida de la rampa"
+            return k - 2, f"se despega del eje de la rampa en el indice {k} ({umbral:.1f} px)"
+    return i1, "no se despega del eje"
+
+
+def _fin_por_area(
+    areas: np.ndarray, i0: int, i1: int, tolerancia: float = 1.25, n_base: int = 15
+) -> tuple[int, str]:
+    """Fin de ventana por salto del area de la silueta.
+
+    Mientras el cuerpo desliza sobre la rampa, su silueta es la misma: el area
+    es practicamente constante. Cuando llega al borde se tumba y muestra otra
+    cara, y el area salta de golpe (en Tapa 4Libros Video1, de ~3600 a ~5200 px
+    en cuatro cuadros). Es la senal mas limpia del final del deslizamiento.
+
+    Este criterio ya existia en el proyecto pero estaba desconectado, y con
+    razon: sobre el area CRUDA del umbral no servia, porque esa area variaba
+    4,5 veces dentro de la ventana por el desenfoque de movimiento y cualquier
+    tolerancia razonable disparaba en falso. Sobre el area de la silueta
+    reconstruida, que varia ~5%, vuelve a ser utilizable. Es el beneficio
+    concreto de seguir el centro de masa.
+    """
+    tramo = areas[i0 : min(i0 + n_base, i1)]
+    if len(tramo) < 4:
+        return i1, "sin datos para el control de area"
+    base = float(np.median(tramo))
+    if base <= 0:
+        return i1, "area de base nula"
+    for k in range(i0 + n_base, i1):
+        if areas[k] > base * tolerancia:
+            return k - 2, (
+                f"el area de la silueta salta {areas[k] / base:.2f}x en el indice {k}: "
+                f"el cuerpo se tumba al dejar la rampa"
+            )
+    return i1, "el area de la silueta se mantiene"
+
+
+def fin_de_ventana(
+    n: np.ndarray, areas: np.ndarray, i0: int, i1: int
+) -> tuple[int, str]:
+    """Donde termina de verdad el deslizamiento sobre la rampa.
+
+    Dos senales independientes marcan el mismo evento (el cuerpo deja la
+    rampa) y se toma la que dispara PRIMERO, porque a partir de ahi el
+    movimiento ya no es el que modela a = g(sen@ - mu cos@): el cuerpo se
+    tumba, toca la mesa y frena.
+
+    Que esto importa esta medido: incluir los 12 cuadros posteriores a la
+    salida en Tapa 4Libros Video1 baja la aceleracion ajustada de 2,24 a 1,30
+    m/s^2 y multiplica por cuatro el residuo, porque el ajuste cuadratico
+    promedia el tramo acelerado con el tramo frenado.
+    """
+    candidatos = [
+        _fin_por_perpendicular(n, i0, i1),
+        _fin_por_area(areas, i0, i1),
+    ]
+    k, motivo = min(candidatos, key=lambda c: c[0])
+    piso = min(i0 + MIN_PUNTOS_VENTANA, i1)
+    if k < piso:
+        return piso, f"{motivo} (recortado al minimo de {MIN_PUNTOS_VENTANA} puntos)"
+    return k, motivo
 
 
 def sigma_posicion(tray: Trayectoria, versor: np.ndarray, n_quietos: int = 20) -> float:
     """Incerteza de localizacion, medida con el objeto QUIETO.
 
     Al principio del video el cuerpo esta sostenido por la mano y no se mueve.
-    La dispersion del centroide en esos cuadros es el ruido del detector, que
-    es lo que hay que propagar. No se inventa un numero.
+    La dispersion del centro de masa en esos cuadros es el ruido del detector,
+    que es lo que hay que propagar. No se inventa un numero.
+
+    Sigue siendo una cota inferior: en reposo no hay desenfoque. Cuanto queda
+    sin cubrir lo mide deriva_centro_de_masa().
     """
     if len(tray.detecciones) < n_quietos:
         raise ValueError("Muy pocas detecciones para estimar el ruido")
@@ -185,6 +440,7 @@ def ventana_deslizamiento(
     n_quietos: int = 20,
     k_sigma: float = 8.0,
     margen_final: int = 3,
+    piso_px: float = 3.0,
 ) -> tuple[int, int]:
     """Indices entre los que el cuerpo esta deslizando sobre la rampa.
 
@@ -205,7 +461,13 @@ def ventana_deslizamiento(
 
     base = float(np.median(s[:n_quietos]))
     sigma = float(np.std(s[:n_quietos], ddof=1)) or 1.0
-    umbral = base + k_sigma * sigma
+    # Piso absoluto, por el mismo motivo que en el control perpendicular: el
+    # centro de masa de la silueta es MAS estable que el centroide del umbral
+    # (es lo que se buscaba), asi que sigma en reposo baja y k_sigma*sigma
+    # puede quedar en menos de un pixel. Con un umbral asi la ventana arranca
+    # con la mano todavia sosteniendo el cuerpo, y esos cuadros meten una
+    # velocidad inicial espuria en el ajuste.
+    umbral = base + max(k_sigma * sigma, piso_px)
 
     i0 = None
     for i in range(n_quietos, len(s) - 5):
@@ -224,13 +486,3 @@ def ventana_deslizamiento(
 
     i1 = max(i0 + 10, i1 - margen_final)
     return i0, min(i1, len(s))
-
-
-def recortar_por_area(tray: Trayectoria, i0: int, i1: int, tolerancia: float = 1.6) -> int:
-    """Adelanta el fin de la ventana al cuadro donde el area se dispara."""
-    areas = np.array([d.area_px for d in tray.detecciones], dtype=float)
-    base = float(np.median(areas[i0:i1])) if i1 > i0 else float(np.median(areas))
-    for k in range(i0, min(i1, len(areas))):
-        if areas[k] > base * tolerancia:
-            return max(i0 + 10, k - 2)
-    return i1
