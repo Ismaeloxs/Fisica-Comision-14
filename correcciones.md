@@ -94,21 +94,44 @@ mientras el visor dice lo contrario.
 ### Cómo quedó
 
 `fisica.py` es el **único** módulo del proyecto que contiene modelos físicos.
-`lote.py` y `herramientas.py` ahora lo importan:
+`lote.py` y `herramientas.py` ahora lo importan en vez de reescribirlo:
 
 ```python
 mu = fisica.mu_dinamico(a, theta)
-inercia = fisica.factor_inercia_si_rodara(a, theta)
 ```
 
-Se agregó `fisica.factor_inercia_si_rodara()`, que es la pregunta inversa de
-`aceleracion_rodando()`: en vez de predecir $a$ para un cuerpo conocido,
-despeja qué $I/mR^2$ haría falta para explicar la $a$ medida. Sirve como control
-de plausibilidad, y vale la pena explicarlo porque **acota la hipótesis sin
-suponer la forma del cuerpo**: el factor tiene que caer entre 1 (toda la masa en
-el eje, físicamente inalcanzable) y 2 (aro ideal, toda la masa en el borde). Un
-valor de 4 o de 0,8 no describe ningún sólido rígido, y entonces la rodadura
-queda descartada sin necesidad de decidir si la tapita es un cilindro o un disco.
+En un primer paso la tabla de inercias se consolidó en `fisica.INERCIAS`, y se
+agregó `factor_inercia_si_rodara()` para despejar qué $I/mR^2$ haría falta para
+explicar la $a$ medida, como control de plausibilidad.
+
+**Eso quedó superado por una decisión posterior del grupo:** el modelo de
+rodadura se eliminó entero de `fisica.py`. La verificación que pedía la consigna
+("verificar si el cuerpo desliza o rueda") ya se hizo con los tres objetos y
+cerró en **desliza**, con tres argumentos independientes documentados en
+`hallazgos.md` §4:
+
+- La rodadura predice **más** aceleración que la medida. El caso más lento de
+  cualquier sólido rígido es el aro ($I = mR^2$), que da $a = g\sin\theta/2$:
+  para la tapa son 2,77 m/s² a 4 libros y 2,04 a 3 libros, contra 2,29 y 1,28
+  medidos. Ninguna geometría llega tan lento.
+- El factor $1 + I/mR^2$ que haría falta para cerrarla **no es constante entre
+  ángulos**, y tendría que serlo: es geometría del cuerpo, no un parámetro
+  ajustable.
+- La anomalía que había disparado la sospecha ($\mu_d > \mu_e$) aparece también
+  en el jabón y la esponja, que son prismas y no ruedan. O sea que el síntoma
+  **no distingue rodadura**: su causa está en el ensayo manual de ángulo
+  crítico, en el ángulo de 4 libros del Grupo 3 y en la escala px/cm.
+
+Así que hoy `fisica.py` modela solo deslizamiento, y el control que queda no es
+"desliza o rueda" sino la desigualdad entre coeficientes: si el μ_d despejado de
+la cinemática sale mayor que el μ_e del ángulo crítico, el deslizamiento puro no
+cierra y se denuncia. `test_fisica.py` tiene una guarda explícita contra
+reintroducir el modelo de rodadura.
+
+Vale aclarar que esto **no invalida la corrección de esta sección**: el problema
+era que la misma física estuviera escrita en tres lugares, y eliminar un modelo
+solo tiene sentido si antes se sabe que vive en uno. El orden correcto fue
+consolidar primero y decidir después.
 
 ---
 
@@ -182,6 +205,47 @@ Se agregó un test que lo fija (`test_el_angulo_del_agregado_es_el_de_la_fuente_
 comprueba que las dos fuentes dan ángulos distintos y que cada agregado declara
 de dónde salió el suyo. Y `lote.py` ganó `--angulos`, para poder generar las dos
 columnas de la tabla de `hallazgos.md` sin editar código.
+
+### El arreglo tenía a su vez un error, que la verificación encontró
+
+Vale contarlo porque es el mismo tipo de error una capa más abajo, y es
+específicamente físico.
+
+La primera versión del arreglo pedía el θ del grupo así:
+
+```python
+theta, fuente_theta, _, _ = angulos_para(
+    ref, buenas[0]["archivo"], objeto, condicion, fuente_angulos
+)
+```
+
+o sea, el θ de **la primera corrida confiable** del grupo, con el razonamiento de
+que "las filas de un grupo comparten objeto y condición". Eso es cierto para la
+fuente `laboratorio`, donde todas las corridas de una condición comparten el
+ángulo derivado de la altura de los libros. Pero es **falso para la fuente
+`agente`**, que mide θ en cada video. Los valores reales de tapa a 4 libros:
+
+```
+31,70°   32,68°   32,82°   33,23°   33,28°
+```
+
+Un rango de 1,6°. A 0,0222 por grado, elegir una corrida u otra como "el ángulo
+del grupo" corre el μ del grupo hasta **0,035** — otra vez del orden de su propia
+barra de error.
+
+Y conceptualmente está mal aunque los números fueran parecidos: la aceleración
+que reporta el agregado es un **promedio sobre repeticiones**, así que el θ que
+le corresponde es el promedio de esas mismas repeticiones, con su dispersión como
+incerteza. No el de un miembro arbitrario del conjunto.
+
+`angulos_agente.py` ya guardaba ese promedio por condición (es lo que muestra
+`--ver`: `4libros 32.57 +/- 0.42 (15 videos)`), pero no había forma de pedirlo:
+`angulo_rad(archivo, condicion)` siempre devuelve el del video. Se agregó
+`angulo_condicion_rad()`, y `angulos_para()` acepta `archivo=None` para pedir el
+promedio. El test
+`test_el_angulo_del_agregado_es_el_promedio_no_el_de_una_corrida` lo fija, y
+además comprueba que la descripción lo diga ("promedio de los 15 videos" y no
+"en este video").
 
 ### Un efecto lateral que conviene tener presente
 
@@ -734,10 +798,12 @@ Cosas menores, sin consecuencia física, agrupadas para no alargar la lista:
 
 Todo lo de arriba se verificó, no se asumió:
 
-1. **Los tests pasan.** 174 recolectados: 172 corren y pasan, 2 se saltean (los
-   que pegan a una API real y gastan cuota). Se agregaron 8: los 5 del visor, el
-   de coherencia del ángulo del agregado, el de serializabilidad con tipos de
-   numpy, y el refuerzo del orden de los umbrales.
+1. **Los tests pasan.** 172 recolectados: 170 corren y pasan, 2 se saltean (los
+   que pegan a una API real y gastan cuota). Se agregaron **8**: los 5 del visor,
+   el de coherencia de la fuente del ángulo del agregado, el de que ese ángulo
+   sea el promedio y no el de una corrida, y el de serializabilidad con tipos de
+   numpy. Y se reescribieron **2**: el de los umbrales (ahora verifica además que
+   los dos niveles estén ordenados) y el del jabón (ver más abajo).
 
 2. **El pipeline da los mismos números.** Se corrió `medir.py` sobre la misma
    corrida antes y después del refactor, con las dos fuentes de ángulos, y la
@@ -771,6 +837,28 @@ ficha con `np.float64` y `np.int64` como en una corrida real.
 
 La lección, que es la misma que el proyecto ya aplica a la física: un test con
 datos sintéticos verifica la *regla*, no la *integración*. Hacen falta los dos.
+
+### Y un test que estaba pasando por el motivo equivocado
+
+Al regenerar `resultados/global.json` con el pipeline actual empezó a fallar
+`test_el_jabon_sigue_sin_datos_confiables`, que afirmaba —como limitación de la
+v1— que el jabón no producía corridas confiables.
+
+Ese problema **ya estaba arreglado**: se recalibró el rango HSV del jabón con el
+muestreo del otro grupo y `hallazgos.md` v2 documenta 15/15 videos con libros. El
+test seguía pasando únicamente porque el `global.json` que había en el working
+tree era de la v1. O sea: verde por leer datos viejos, no por describir la
+realidad.
+
+`docs/tests.md` ya tenía escrita la regla para este caso —*"si esos fallan es
+buena noticia: actualizar hallazgos.md y borrar el test"*— y `hallazgos.md` ya
+estaba actualizado. Así que el test se dio vuelta: ahora afirma que el jabón
+mide en las tres condiciones con libros, y su mensaje de error distingue los dos
+motivos posibles de falla (se rompió el tracker, o el caché está viejo).
+
+Vale como advertencia general: **un test que lee un caché en disco verifica el
+caché, no el código.** Si el caché no se regenera, el test puede quedar congelado
+describiendo un estado del proyecto que ya no existe.
 
 ---
 

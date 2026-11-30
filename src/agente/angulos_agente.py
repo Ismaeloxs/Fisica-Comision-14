@@ -29,8 +29,10 @@ LIMITACIONES QUE HAY QUE REPORTAR
   - El angulo en la imagen es una PROYECCION 2D. --validar cuantifica cuanto
     difiere del angulo de la regla en los videos con libros (-1,8, -0,9 y +0,6
     grados para 4, 3 y 2 libros).
-  - Si el objeto rueda (la tapa sobre su canto), theta_c no mide rozamiento
-    estatico sino la resistencia a empezar a rodar.
+  - theta_c se mide levantando la rampa a pulso: las microvibraciones de la
+    mano destraban los cuerpos antes de tiempo (sobre todo la esponja, de 3 g),
+    asi que mu_e sale subestimado. Es la causa principal de que despues el
+    mu_dinamico salga por encima del estatico.
 """
 
 from __future__ import annotations

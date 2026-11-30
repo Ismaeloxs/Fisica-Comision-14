@@ -2,7 +2,7 @@
 
     python src/agente/chat.py
     python src/agente/chat.py --proveedor gemini
-    python src/agente/chat.py --pregunta "la tapa rueda o desliza?"
+    python src/agente/chat.py --pregunta "que mu da la tapa?"
 
 Misma capa que la pestania "Chat IA" del visor: las mismas herramientas y el
 mismo prompt. Sirve para probar sin abrir la ventana y para comparar

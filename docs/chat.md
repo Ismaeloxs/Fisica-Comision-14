@@ -107,11 +107,11 @@ se la invento y no hay que creerle.
 | Funcion | Para que |
 |---|---|
 | `estado_del_proyecto` | Panorama: que mide bien y que esta roto |
-| `resumen_por_condicion` | Tabla principal: a, dispersion, mu, factor de inercia |
+| `resumen_por_condicion` | Tabla principal: a, dispersion, angulo y mu dinamico |
 | `datos_del_laboratorio` | Lo que midio el Grupo 3: angulos, masas, calibracion |
 | `listar_corridas` | Las corridas con filtros, y cuales se descartaron |
 | `detalle_corrida` | Todos los numeros de un video |
-| `comparar_hipotesis` | El chequeo desliza-vs-rueda que pide la consigna |
+| `contrastar_deslizamiento` | La a medida contra el modelo de deslizamiento, con mu_d vs mu_e |
 | `inventario_videos` | Resolucion, fps real, duraciones |
 | `leer_documento` | hallazgos.md, correcciones.md, COMO_USARLO.md, arquitectura.md, README y los datos del laboratorio |
 
@@ -125,7 +125,7 @@ miente, el modelo llama mal a la funcion.
 Preguntas que contesta bien:
 
 - "Como viene el proyecto, que anda y que no"
-- "La tapa rueda o desliza, justificado con los numeros"
+- "Por que da mu_d > mu_e en los tres objetos"
 - "Por que se descartaron las corridas del jabon"
 - "Explicame el diagrama de cuerpo libre" (de teoria, sin herramientas)
 - "Que le tendriamos que pedir al Grupo 3"
@@ -134,7 +134,7 @@ Lo que **no** hace:
 
 - No mira los videos. No tiene vision: lee los resultados del pipeline. Si la
   pregunta es "¿se ve girar la tapa?", la respuesta hay que verla en la
-  pestania Trayectoria o abriendo el video.
+  pestania Trayectoria, en la pestania Cuerpo libre o abriendo el video.
 - No corrige el pipeline solo. Puede decir que el tracker del jabon falla y por
   que, pero arreglarlo es codigo.
 - No inventa los datos que faltan. Si una condicion no tiene corridas

@@ -169,6 +169,15 @@ combinación de factores experimentales medibles:
    chica:** asume precisión de $1\text{ mm}$ levantando una rampa a mano, lo que
    infla artificialmente los "$\sigma$ de desacuerdo" en el veredicto.
 
+**Consecuencia en el código (30/11/2026):** con esto la verificación que pedía la
+consigna quedó cerrada, así que el modelo de rodadura **se eliminó del sistema**:
+`fisica.py` ya no tiene la fórmula ni la tabla de momentos de inercia, el visor
+no muestra una "mejor hipótesis de rodadura" y el chat no la puede ofrecer como
+explicación. En su lugar quedaron dos tests amarillos en `test_fisica.py` que
+rehacen esta verificación con los números medidos, y uno verde que falla si el
+modelo vuelve a aparecer. El detalle está en [correcciones.md](correcciones.md)
+§1.
+
 ---
 
 ## 5. Limitaciones abiertas (para la sección obligatoria del informe)

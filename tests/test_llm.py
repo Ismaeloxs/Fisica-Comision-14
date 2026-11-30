@@ -59,7 +59,7 @@ def test_los_esquemas_de_claude_tienen_los_parametros_correctos() -> None:
 
     esperado = {
         "detalle_corrida": {"archivo"},
-        "comparar_hipotesis": {"objeto", "condicion"},
+        "contrastar_deslizamiento": {"objeto", "condicion"},
         "leer_documento": {"nombre"},
         "estado_del_proyecto": set(),
         "inventario_videos": set(),
@@ -84,7 +84,9 @@ def test_el_prompt_de_sistema_tiene_las_reglas_que_importan() -> None:
     assert "nunca calcules un numero" in p, "falta la regla de no inventar numeros"
     assert "incerteza" in p
     assert "dispersion entre repeticiones" in p
-    assert "rueda" in p, "falta el hallazgo de la rodadura de la tapa"
+    assert "rodadura" in p and "descartada" in p, (
+        "el prompt tiene que decir que la rodadura ya se verifico y quedo afuera"
+    )
     assert "jabon" in p, "falta avisar que el seguimiento del jabon esta roto"
 
 

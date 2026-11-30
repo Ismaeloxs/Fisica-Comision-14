@@ -14,8 +14,9 @@ en pantalla.
 ## 1. Qué hace esto, en dos frases
 
 Le das un **video** de un objeto resbalando por una rampa, y te devuelve **con
-qué aceleración bajó**, con su margen de error, más el diagnóstico de si el
-cuerpo se deslizó o rodó y las fuerzas que actuaron sobre él.
+qué aceleración bajó**, con su margen de error, el coeficiente de rozamiento
+que sale de ahí y las fuerzas que actuaron sobre él, dibujadas sobre un cuadro
+del propio video.
 
 El Grupo 3 filmó el experimento y lo midió a mano con Tracker. Nosotros medimos
 lo mismo automáticamente desde el video, y comparamos.
@@ -36,8 +37,8 @@ lo mismo automáticamente desde el video, y comparamos.
      │
      ├─► ajusta una parábola a s(t)      ────►  la aceleración, con su error
      │
-     └─► compara contra las dos          ────►  ¿deslizó o rodó?
-         hipótesis de la física                 μ, diagrama de cuerpo libre
+     └─► despeja μ del modelo de         ────►  μ ± σ, el diagrama de
+         deslizamiento                          cuerpo libre sobre el video
 ```
 
 **Una regla que vale saber:** ningún número sale sin su margen de error. Todo lo
@@ -207,6 +208,7 @@ resultados.
 | **Resumen** | Los números en tarjetas y el veredicto en un cartel de color. Es la que vas a mirar siempre. |
 | **Gráficos** | La posición en el tiempo con la parábola ajustada encima, los residuos, y la velocidad y aceleración crudas contra filtradas. |
 | **Trayectoria** | Un cuadro del video con los puntos detectados dibujados: verde los que entraron al cálculo, blanco los descartados. **Mirá esta pestaña siempre**: es la forma rápida de confirmar que el programa siguió al objeto y no a un reflejo o a un libro. |
+| **Cuerpo libre** | El mismo cuadro del video, pero con el **diagrama de cuerpo libre dibujado encima**: el peso vertical, la normal perpendicular a la rampa, el rozamiento pendiente arriba, las componentes del peso punteadas y, destacada y con escala propia, **la aceleración medida** con su incerteza. Es la forma de controlar las *direcciones*, que en la tabla de milinewtons del Resumen no se ven. En las corridas de ángulo crítico no hay diagrama (el plano se mueve mientras se filma) y la pestaña dice por qué. |
 | **Lote** | Se llena al apretar *Medir todo el grupo filtrado*: una fila por repetición y, abajo, cuánto se dispersaron entre sí. Las corridas poco confiables salen en amarillo. |
 | **Texto** | El mismo informe que imprime la consola, para copiar y pegar. |
 | **Chat IA** | Preguntas en castellano sobre los resultados. Necesita configuración aparte (ver [docs/chat.md](docs/chat.md)); si no la hiciste, la pestaña te lo explica y el resto del visor sigue andando igual. |
@@ -406,7 +408,7 @@ puntos alrededor de la parábola, y cuánta incerteza tiene la escala del papel.
 > desenfoca y cambia de forma). Está explicado en
 > [hallazgos.md](hallazgos.md) y en [correcciones.md](correcciones.md) §7.
 
-### FISICA — ¿deslizó o rodó?
+### FISICA — el coeficiente de rozamiento
 
 ```
 FISICA
@@ -416,28 +418,31 @@ FISICA
   a medida             = 1.163+/-0.031 m/s^2
   g sen@ (sin rozam.)  = 5.285+/-0.061 m/s^2
 
-  HIPOTESIS A - desliza:
+  DESLIZAMIENTO  (a = g (sen@ - mu cos@)):
     mu_dinamico        = 0.4987+/-0.0104
     mu_estatico (ref.) = 0.2237+/-0.0061   (debe cumplirse mu_d < mu_e)
 
-  HIPOTESIS B - rueda sin deslizar:
-    aro o cilindro hueco       a = 2.642 m/s^2   ( 34.3 sigma)
-    ...
   VEREDICTO: deslizamiento descartado
 ```
 
 Primero dice **de dónde salieron** el ángulo y el μ estático, que es lo que hace
 el resultado auditable.
 
-Después confronta la aceleración medida contra las dos hipótesis posibles:
+Después despeja μ de la aceleración medida con el modelo de deslizamiento:
 
-- **Desliza:** `a = g·(sen θ − μ·cos θ)`
-- **Rueda sin deslizar:** `a = g·sen θ / (1 + I/mR²)`
+- **Desliza:** `a = g·(sen θ − μ·cos θ)`  →  `μ_d = (g·sen θ − a) / (g·cos θ)`
 
-El criterio no es a ojo: compara contra cada predicción y dice **a cuántos
-sigma** quedó. Y si la hipótesis de deslizamiento diera un μ dinámico **mayor**
-que el μ estático, la hipótesis se cae — el rozamiento al moverse no puede ser
-mayor que el que había que vencer para arrancar.
+Y si ese μ dinámico sale **mayor** que el μ estático, el veredicto lo denuncia —
+el rozamiento al moverse no puede ser mayor que el que había que vencer para
+arrancar.
+
+> **¿Y la rodadura?** La consigna pedía verificar si el cuerpo desliza o rueda.
+> Está verificado: **desliza**. Rodando sin deslizar la aceleración sería
+> `a = g·sen θ / (1 + I/mR²)`, que incluso en el caso más lento posible (un aro,
+> `g·sen θ / 2`) da **más** que la aceleración medida, y además el síntoma
+> `μ_d > μ_e` aparece igual en el jabón y la esponja, que son prismas. Por eso el
+> modelo de rodadura ya no está en el código: está la evidencia que lo descarta,
+> en [hallazgos.md](hallazgos.md) §4 y en `tests/test_fisica.py`.
 
 ---
 

@@ -85,11 +85,13 @@ def test_el_error_de_la_media_es_la_dispersion_sobre_raiz_de_n() -> None:
 
 
 @pytest.mark.verde
-def test_el_agregado_calcula_mu_y_el_factor_de_inercia() -> None:
+def test_el_agregado_calcula_mu() -> None:
     g = lote.agregar(lote_de(5), fuente_angulos="laboratorio")
     c = next(c for c in g["condiciones"] if c["condicion"] == "4libros")
     assert c["mu_d_si_desliza"][0] > 0
-    assert c["factor_inercia_si_rueda"][0] > 1.0
+    # La rodadura esta descartada: el agregado no vuelve a derivar un momento
+    # de inercia que no describe el movimiento.
+    assert "factor_inercia_si_rueda" not in c
     # 34,3527 grados es el angulo manuscrito del Grupo 3 para 4 libros:
     # asin(23,7 / 42). Con fuente_angulos="laboratorio" el agregado tiene que
     # reproducirlo exactamente.

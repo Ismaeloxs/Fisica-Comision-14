@@ -40,6 +40,7 @@ from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg  # noqa: E402
 from matplotlib.figure import Figure  # noqa: E402
 
 from calidad import ventana_corta  # noqa: E402
+from diagrama import dibujar_cuerpo_libre, indice_cuadro_medio  # noqa: E402
 from inventario import (  # noqa: E402
     CARPETA_VIDEOS,
     CONDICIONES as INV_CONDICIONES,
@@ -63,12 +64,13 @@ TEXTO = "#1d1d22"
 TENUE = "#6a6a76"
 ACENTO = "#2563cb"
 
-# Color del cartel del veredicto segun que dictamino la fisica.
+# Color del cartel del veredicto segun que dictamino la fisica. Son los dos
+# unicos veredictos posibles: el cuerpo desliza (eso ya se verifico, ver
+# fisica.py), asi que lo que se dictamina es si la medicion cierra con ese
+# modelo o lo contradice.
 COLOR_VEREDICTO = {
     "deslizamiento compatible": ("#e8f5ec", "#1d6b38"),
     "deslizamiento descartado": ("#fdeaea", "#a62121"),
-    "ambiguo": ("#fdf4e3", "#8a5a10"),
-    "rodadura": ("#e9f0fb", "#1c4f9c"),
 }
 
 # Una medicion completa lee todos los cuadros del video. Sirve para avisar
@@ -106,8 +108,14 @@ class Medida:
 
 
 def _leer_cuadro(corrida) -> np.ndarray | None:
-    """Un cuadro del medio de la ventana util, para dibujarle la trayectoria."""
-    indice = int(corrida.frames[(corrida.i0 + corrida.i1) // 2])
+    """El cuadro del medio de la ventana util, de fondo para los dos overlays.
+
+    El indice sale de diagrama.indice_cuadro_medio() y no de una cuenta escrita
+    aca: el diagrama de cuerpo libre ancla las flechas en el centroide de ESE
+    cuadro, asi que si los dos no son el mismo las fuerzas quedan dibujadas
+    sobre un cuerpo que en la imagen esta en otro lado.
+    """
+    indice = int(corrida.frames[indice_cuadro_medio(corrida)])
     cap = cv2.VideoCapture(str(corrida.ruta))
     cap.set(cv2.CAP_PROP_POS_FRAMES, indice)
     ok, cuadro = cap.read()
@@ -345,6 +353,7 @@ class Visor(tk.Tk):
         ("tab_resumen", "Resumen", 0),
         ("tab_graficos", "Graficos", 0),
         ("tab_trayectoria", "Trayectoria", 0),
+        ("tab_cuerpo_libre", "Cuerpo libre", 0),
         ("tab_lote", "Lote", 12),
         ("tab_texto", "Texto", 0),
         ("tab_chat", "Chat IA", 0),
@@ -377,6 +386,10 @@ class Visor(tk.Tk):
         self.fig_tray = Figure(figsize=(9, 6.6), dpi=96, facecolor=FONDO)
         self.canvas_tray = FigureCanvasTkAgg(self.fig_tray, master=self.tab_trayectoria)
         self.canvas_tray.get_tk_widget().pack(fill="both", expand=True)
+
+        self.fig_dcl = Figure(figsize=(9, 6.6), dpi=96, facecolor=FONDO)
+        self.canvas_dcl = FigureCanvasTkAgg(self.fig_dcl, master=self.tab_cuerpo_libre)
+        self.canvas_dcl.get_tk_widget().pack(fill="both", expand=True)
 
         self.texto = tk.Text(
             self.tab_texto,
@@ -620,6 +633,7 @@ class Visor(tk.Tk):
         self._pintar_resumen(medida.corrida)
         self._pintar_graficos(medida.corrida)
         self._pintar_trayectoria(medida.corrida, medida.cuadro_rgb)
+        self._pintar_cuerpo_libre(medida.corrida, medida.cuadro_rgb)
         self._pintar_texto(medida.corrida)
         self.pestanias.select(self.tab_resumen)
         self.var_estado.set(f"{medida.nombre}: a = {medida.corrida.aceleracion:.3f} m/s^2")
@@ -710,11 +724,6 @@ class Visor(tk.Tk):
             fis.agregar("mu dinamico si desliza", f"{d.mu_d_si_desliza:.4f}")
             if d.mu_e_referencia is not None:
                 fis.agregar("mu estatico (referencia)", f"{d.mu_e_referencia:.4f}")
-            mejor = min(d.predicciones_rodando.items(), key=lambda kv: kv[1][1])
-            fis.agregar(
-                "mejor hipotesis de rodadura",
-                f"{mejor[0]}: {mejor[1][0].n:.3f} m/s² ({mejor[1][1]:.1f}σ)",
-            )
             fis.nota(f"Angulo: {c.fuente_theta}.\nmu estatico: {c.fuente_mu_e}.")
         fis.grid(row=1, column=1, sticky="nsew", padx=(6, 0))
 
@@ -892,6 +901,35 @@ class Visor(tk.Tk):
         eje.set_yticks([])
         self.fig_tray.tight_layout()
         self.canvas_tray.draw()
+
+    def _pintar_cuerpo_libre(self, c, cuadro_rgb) -> None:
+        """El diagrama de cuerpo libre dibujado sobre el cuadro del video.
+
+        La tarjeta del resumen da los mismos numeros; lo que agrega esta
+        pestania son las DIRECCIONES, que en una lista de mN no se pueden
+        controlar: que la normal salga perpendicular a esta rampa y que la
+        aceleracion vaya en el mismo sentido que la fuerza neta.
+        """
+        self.fig_dcl.clear()
+        eje = self.fig_dcl.add_subplot(111)
+        try:
+            dibujar_cuerpo_libre(eje, c, cuadro_rgb)
+        except ValueError as e:
+            # Corrida de angulo critico: no hay theta fijo, no hay diagrama.
+            # Se dice por que, que es mas util que una pestania en blanco.
+            eje.set_axis_off()
+            eje.text(
+                0.5,
+                0.5,
+                f"Sin diagrama de cuerpo libre.\n\n{e}",
+                ha="center",
+                va="center",
+                fontsize=11,
+                color=TENUE,
+                wrap=True,
+            )
+        self.fig_dcl.tight_layout()
+        self.canvas_dcl.draw()
 
     def _pintar_texto(self, c) -> None:
         self.texto.configure(state="normal")

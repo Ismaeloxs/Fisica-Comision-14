@@ -1,8 +1,12 @@
 # Fuerza de Rozamiento — Comisión 14
 
 Proyecto de Física 1. Mide la **aceleración de un cuerpo deslizando por un
-plano inclinado** a partir del video, con su incerteza, y diagnostica si el
-cuerpo desliza o rueda.
+plano inclinado** a partir del video, con su incerteza, y de ahi el
+coeficiente de rozamiento con su diagrama de cuerpo libre.
+
+Que el cuerpo desliza y no rueda es algo ya **verificado**, no un supuesto: la
+rodadura predice mas aceleracion de la que se midio, y el chequeo esta en
+[hallazgos.md](hallazgos.md) seccion 4.
 
 El Grupo 3 filmó el experimento y lo midió a mano con Tracker. Este agente hace
 la misma medición automáticamente desde los videos, y los resultados se
@@ -115,7 +119,8 @@ src/agente/
   calibracion.py    escala px/cm y eje de la rampa, del papel rosa
   tracking.py       sigue al objeto por color y recorta la ventana útil
   cinematica.py     ajuste de s(t) y derivadas crudas vs filtradas
-  fisica.py         los modelos físicos: desliza vs rueda, cuerpo libre
+  fisica.py         los modelos físicos: deslizamiento, cuerpo libre
+  diagrama.py       el cuerpo libre dibujado sobre un cuadro del video
   angulos_agente.py ángulos medidos en video, cacheados
   medir.py          orquesta una corrida de punta a punta (el motor)
   lote.py           mide los 61 videos y cachea los resultados

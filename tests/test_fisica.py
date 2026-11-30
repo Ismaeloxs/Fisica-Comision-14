@@ -1,4 +1,10 @@
-"""Modelos fisicos: deslizamiento, rodadura y el diagnostico entre los dos."""
+"""Modelos fisicos: deslizamiento, cuerpo libre y el diagnostico.
+
+La rodadura sin deslizar no se modela mas: se verifico y quedo descartada (ver
+el encabezado de fisica.py y hallazgos.md seccion 4). Lo que si se testea es
+que no vuelva a entrar por la ventana -- que el modulo no exponga la formula --
+y que la evidencia que la descarto siga siendo cierta con los numeros medidos.
+"""
 
 from __future__ import annotations
 
@@ -35,33 +41,18 @@ def test_mu_dinamico_invierte_la_formula_de_deslizamiento() -> None:
 
 
 @pytest.mark.verde
-@pytest.mark.parametrize(
-    "nombre,inercia,divisor",
-    [
-        ("aro o cilindro hueco", 1.0, 2.0),      # a = g sen / 2
-        ("disco o cilindro macizo", 0.5, 1.5),   # a = 2 g sen / 3
-        ("esfera maciza", 0.4, 1.4),             # a = 5 g sen / 7
-    ],
-)
-def test_rodadura_coincide_con_el_libro(nombre: str, inercia: float, divisor: float) -> None:
-    a = fisica.aceleracion_rodando(THETA_4L, inercia)
-    esperado = G * math.sin(THETA_4L.n) / divisor
-    assert a.n == pytest.approx(esperado, rel=1e-9), nombre
-
-
-@pytest.mark.verde
-def test_rodar_siempre_es_mas_lento_que_deslizar_sin_rozamiento() -> None:
-    libre = G * math.sin(THETA_4L.n)
-    for inercia in fisica.INERCIAS.values():
-        assert fisica.aceleracion_rodando(THETA_4L, inercia).n < libre
-
-
-@pytest.mark.verde
-def test_mas_inercia_rotacional_es_mas_lento() -> None:
-    aro = fisica.aceleracion_rodando(THETA_4L, 1.0).n
-    disco = fisica.aceleracion_rodando(THETA_4L, 0.5).n
-    esfera = fisica.aceleracion_rodando(THETA_4L, 0.4).n
-    assert aro < disco < esfera
+def test_fisica_no_expone_el_modelo_de_rodadura() -> None:
+    """Guarda contra una reintroduccion. El cuerpo desliza: si manana alguien
+    vuelve a agregar aceleracion_rodando() o una tabla de inercias, el visor y
+    el chat empiezan de nuevo a ofrecer una hipotesis ya descartada."""
+    for nombre in (
+        "aceleracion_rodando",
+        "factor_inercia_si_rodara",
+        "INERCIAS",
+        "NOTACION_INERCIA",
+    ):
+        assert not hasattr(fisica, nombre), f"volvio {nombre} a fisica.py"
+    assert "predicciones_rodando" not in fisica.Diagnostico.__annotations__
 
 
 @pytest.mark.verde
@@ -142,26 +133,43 @@ def test_descarta_deslizamiento_cuando_mu_d_supera_al_estatico() -> None:
     a = ufloat(2.324, 0.108)  # medido, 4 corridas confiables
     d = fisica.diagnosticar(a, THETA_4L, MU_E_TAPA)
     assert d.mu_d_si_desliza.n > MU_E_TAPA.n
-    assert d.veredicto == "deslizamiento descartado" or "rodadura" in d.veredicto
+    assert d.veredicto == "deslizamiento descartado"
     assert any("no puede superar" in s for s in d.advertencias)
 
 
 @pytest.mark.amarillo
-def test_senala_la_geometria_de_rodadura_mas_cercana() -> None:
-    """Si la a medida coincide con un aro rodando, el diagnostico lo tiene que
-    decir y no quedarse en 'deslizamiento descartado'."""
-    a_aro = fisica.aceleracion_rodando(THETA_4L, 1.0)
-    a = ufloat(a_aro.n, 0.05)
-    d = fisica.diagnosticar(a, THETA_4L, MU_E_TAPA)
-    mejor = min(d.predicciones_rodando.items(), key=lambda kv: kv[1][1])
-    assert "aro" in mejor[0]
-    assert mejor[1][1] < 1.0, "el aro deberia quedar a menos de 1 sigma"
+@pytest.mark.parametrize(
+    "theta,a_medida",
+    [
+        (THETA_4L, 2.324),  # tapa, 4 libros, 4 corridas confiables
+        (THETA_3L, 1.280),  # tapa, 3 libros
+    ],
+)
+def test_la_rodadura_predice_mas_aceleracion_que_la_medida(theta, a_medida: float) -> None:  # noqa: ANN001
+    """La evidencia que descarta la rodadura, escrita como test.
+
+    Rodando sin deslizar, a = g sen@ / (1 + I/mR2). El caso mas lento posible
+    para un cuerpo rigido es el aro (I = mR2), o sea g sen@ / 2: cualquier otra
+    geometria rueda MAS rapido. Si ese minimo ya supera la aceleracion medida,
+    ninguna rodadura explica el movimiento. La formula va escrita aca a
+    proposito y no importada de fisica.py: el modulo no la tiene mas, y este
+    test es justamente el que justifica que no la tenga.
+    """
+    minimo_rodando = G * math.sin(theta.n) / 2.0
+    assert minimo_rodando > a_medida, (
+        f"el minimo rodando ({minimo_rodando:.3f}) ya no supera la a medida "
+        f"({a_medida:.3f}): si la medicion cambio, hay que rehacer la "
+        "verificacion de hallazgos.md seccion 4 antes de dar por descartada la "
+        "rodadura"
+    )
 
 
 @pytest.mark.amarillo
 def test_el_factor_de_inercia_medido_no_es_constante_entre_angulos() -> None:
-    """Documenta por que ningun modelo puro cierra: si la tapa rodara sin
-    deslizar, 1+I/mR2 tendria que dar igual a 4 y a 3 libros. No da."""
+    """La segunda pata de la verificacion: 1+I/mR2 es geometria del cuerpo, no
+    un parametro ajustable, asi que si la tapa rodara sin deslizar tendria que
+    dar el MISMO numero a 4 y a 3 libros. No da. Igual que el test de arriba,
+    la formula va inline porque fisica.py ya no la tiene."""
     a4, a3 = ufloat(2.324, 0.108), ufloat(1.280, 0.057)
     f4 = (G * __import__("uncertainties").umath.sin(THETA_4L) / a4).n
     f3 = (G * __import__("uncertainties").umath.sin(THETA_3L) / a3).n
@@ -182,6 +190,9 @@ def test_cuerpo_libre_cierra_la_segunda_ley() -> None:
     assert neta == pytest.approx(masa.n * a.n, rel=1e-6), (
         f"F_paralela - F_roz = {neta:.6f} pero m*a = {masa.n * a.n:.6f}"
     )
+    # La propiedad .neta es la que dibuja el diagrama de cuerpo libre sobre el
+    # cuadro del video: tiene que ser la misma resta, no una reimplementacion.
+    assert f.neta.n == pytest.approx(neta, rel=1e-12)
 
 
 @pytest.mark.amarillo

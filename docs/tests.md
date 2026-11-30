@@ -6,7 +6,7 @@ Con el entorno activado (que la línea empiece con `(.venv)`):
 python -m pytest
 ```
 
-**174 tests.** Los marcados `video` necesitan los archivos del laboratorio y se
+**189 tests.** Los marcados `video` necesitan los archivos del laboratorio y se
 saltean solos si faltan; los marcados `red` no corren salvo que se pidan.
 
 ## Las tres categorías
@@ -16,9 +16,9 @@ programa.
 
 | Marca | Qué verifica | Cuántos |
 |---|---|---|
-| 🟢 `verde` | Camino feliz: funciona y da el número correcto | 82 |
+| 🟢 `verde` | Camino feliz: funciona y da el número correcto | 79 |
 | 🔴 `rojo` | Entrada mala o datos faltantes dan error claro, nunca rompen ni inventan un número | 50 |
-| 🟡 `amarillo` | Degradado: filtros de calidad, advertencias físicas, limitaciones documentadas | 40 |
+| 🟡 `amarillo` | Degradado: filtros de calidad, advertencias físicas, limitaciones documentadas | 41 |
 
 Para correr una sola categoría:
 
@@ -50,13 +50,14 @@ por defecto.
 |---|---|---|
 | `test_referencia.py` | Ángulos y μ estático derivados de los datos del Grupo 3 | 16 |
 | `test_cinematica.py` | Ajuste y derivación, contra datos sintéticos de respuesta conocida | 20 |
-| `test_fisica.py` | Deslizamiento, rodadura, cuerpo libre y el diagnóstico entre hipótesis | 19 |
-| `test_lote.py` | Filtros de calidad, agregación por condición y coherencia de la fuente de ángulos | 23 |
+| `test_fisica.py` | Deslizamiento, cuerpo libre, el diagnóstico y la evidencia que descarta la rodadura | 16 |
+| `test_lote.py` | Filtros de calidad, agregación por condición y coherencia de la fuente de ángulos | 24 |
 | `test_herramientas.py` | Las funciones que el modelo de lenguaje puede llamar | 38 |
 | `test_llm.py` | Esquemas, registro de herramientas y elección de proveedor | 21 |
 | `test_entorno.py` | Dependencias instaladas y degradación sin ellas | 12 |
 | `test_integracion.py` | Pipeline completo sobre un video real | 20 |
-| `test_visor.py` | Que la ventana se arme entera y las perillas lleguen al motor | 5 |
+| `test_visor.py` | Que la ventana se arme entera y las perillas lleguen al motor | 7 |
+| `test_diagrama.py` | Las direcciones del diagrama de cuerpo libre sobre el cuadro del video | 15 |
 
 ## Tres decisiones de diseño
 
@@ -79,7 +80,7 @@ proyecto y no tenía **ningún** test: los errores que se le escapaban no eran
 sutiles (un import que falta, una pestaña que no se monta), pero solo aparecían
 al abrir la ventana a mano, que es justo lo que nadie hace antes de pushear.
 
-## Cuatro bugs reales que encontraron
+## Cinco bugs reales que encontraron
 
 1. **`_leer_json` rompía al armar su propio mensaje de error.** Usaba
    `relative_to(RAIZ)`, que lanza `ValueError` si la ruta cae fuera del repo. El
@@ -96,6 +97,25 @@ al abrir la ventana a mano, que es justo lo que nadie hace antes de pushear.
    reportaba μ calculado con el θ del laboratorio al lado de corridas medidas con
    el θ del agente, y la diferencia era mayor que la barra de error del
    resultado. Explicado en [correcciones.md](../correcciones.md) §2.
+
+5. **El ángulo del agregado era el de una corrida, no el promedio.** Con la
+   fuente `agente` el θ se mide por video, así que las corridas de un grupo
+   tienen θ distintos (31,70° a 33,28° en tapa 4 libros). El agregado tomaba el
+   de la primera fila, lo que corría su μ hasta 0,035 — del orden de su barra
+   de error. Lo fija
+   `test_el_angulo_del_agregado_es_el_promedio_no_el_de_una_corrida`.
+
+## Un test puede pasar por el motivo equivocado
+
+`test_el_jabon_sigue_sin_datos_confiables` afirmaba, como limitación de la v1,
+que el jabón no medía. Seguía verde **solo porque el `resultados/global.json`**
+**del working tree era viejo**: con el caché regenerado, el jabón mide en las
+tres condiciones. Se dio vuelta el test.
+
+La moraleja: **un test que lee un caché en disco verifica el caché, no el**
+**código.** Si el caché no se regenera, el test queda congelado describiendo un
+estado del proyecto que ya no existe. Conviene correr `lote.py` antes de
+confiar en los tests que leen `resultados/`.
 
 ## El test que hay que mirar primero cuando algo no anda
 

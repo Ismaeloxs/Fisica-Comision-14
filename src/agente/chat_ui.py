@@ -30,7 +30,7 @@ ERROR = "#c0392b"
 
 SUGERENCIAS = [
     "Como viene el proyecto? Que anda y que no?",
-    "La tapa rueda o desliza? Justifica con los numeros.",
+    "Por que da mu_d > mu_e en los tres objetos?",
     "Que coeficiente de rozamiento da cada objeto?",
     "Por que falla el seguimiento del jabon?",
     "Explicame el diagrama de cuerpo libre en el plano inclinado.",

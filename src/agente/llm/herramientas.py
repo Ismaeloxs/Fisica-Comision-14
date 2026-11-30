@@ -156,12 +156,13 @@ def estado_del_proyecto() -> dict:
 
 
 def resumen_por_condicion(objeto: str | None = None) -> dict:
-    """Aceleracion media y dispersion por objeto y condicion, mas mu y el contraste rueda-vs-desliza.
+    """Aceleracion media, dispersion y coeficiente de rozamiento por objeto y condicion.
 
     Es la tabla principal de resultados. Incluye, por cada condicion con datos:
     la aceleracion media, el error de la media, la dispersion entre
-    repeticiones, el angulo del plano, el mu dinamico que saldria si el cuerpo
-    deslizara, y el factor 1+I/mR2 que saldria si rodara sin deslizar.
+    repeticiones, el angulo del plano y el mu dinamico que sale de la
+    cinematica. El cuerpo desliza (la rodadura esta descartada, ver
+    hallazgos.md seccion 4), asi que ese mu es el coeficiente dinamico.
 
     Args:
         objeto: filtra por un objeto ("tapa", "esponja" o "jabon"). Si se omite, devuelve todos.
@@ -194,7 +195,6 @@ def resumen_por_condicion(objeto: str | None = None) -> dict:
                 ),
                 "angulo_grados": _vu(c.get("angulo_grados")),
                 "mu_d_si_desliza": _vu(c.get("mu_d_si_desliza")),
-                "factor_inercia_si_rueda": _vu(c.get("factor_inercia_si_rueda")),
                 "descartadas": c["archivos_descartados"],
                 "no_aplica": c.get("no_aplica"),
             }
@@ -305,15 +305,16 @@ def detalle_corrida(archivo: str) -> dict:
     return exacta[0]
 
 
-def comparar_hipotesis(objeto: str, condicion: str) -> dict:
-    """Contrasta la aceleracion medida contra deslizamiento puro y contra rodadura.
+def contrastar_deslizamiento(objeto: str, condicion: str) -> dict:
+    """Contrasta la aceleracion medida contra el modelo de deslizamiento.
 
-    Este es el chequeo que pide la consigna ("verificar si el cuerpo desliza o
-    rueda, porque cambia la ecuacion"). Devuelve, para la condicion pedida:
-    la aceleracion medida, g*sen(theta) que seria sin rozamiento, el mu que
-    haria falta si deslizara, el mu estatico medido por angulo critico (que es
-    una cota superior para el dinamico), y la aceleracion que predice cada
-    geometria rodando.
+    Es el cierre del chequeo que pedia la consigna ("verificar si el cuerpo
+    desliza o rueda, porque cambia la ecuacion"): la verificacion ya se hizo y
+    el cuerpo desliza, asi que lo que queda es confrontar la medicion con ese
+    modelo. Devuelve, para la condicion pedida: la aceleracion medida,
+    g*sen(theta) que seria sin rozamiento, el mu dinamico que se despeja de la
+    cinematica, y el mu estatico medido por angulo critico, que es su cota
+    superior. Si el dinamico supera al estatico, lo marca como contradiccion.
 
     Args:
         objeto: "tapa", "esponja" o "jabon".
@@ -338,35 +339,30 @@ def comparar_hipotesis(objeto: str, condicion: str) -> dict:
             "descartadas": c["archivos_descartados"],
         }
     if "angulo_grados" not in c:
-        return {"error": "el angulo critico no sirve para contrastar hipotesis de movimiento"}
+        return {"error": "el angulo critico no sirve para contrastar el modelo de movimiento"}
 
-    # Ni g ni la tabla de inercias se escriben aca: salen de fisica.py, que es
-    # el unico modulo del proyecto que contiene modelos fisicos. Antes este
-    # bloque tenia su propio G = 9.81 y su propia lista de momentos de inercia,
-    # o sea que el chat podia contestar numeros distintos de los que mostraba
-    # el visor para la misma corrida.
+    # g no se escribe aca: sale de fisica.py, que es el unico modulo del
+    # proyecto que contiene modelos fisicos. Antes este bloque tenia su propio
+    # G = 9.81, o sea que el chat podia contestar numeros distintos de los que
+    # mostraba el visor para la misma corrida.
     theta = math.radians(c["angulo_grados"][0])
     a = c["aceleracion_media"]
     sigma_a = c["error_de_la_media"]
     a_libre = fisica.G * math.sin(theta)
-
-    rodando = {}
-    for nombre, inercia in fisica.INERCIAS.items():
-        etiqueta = f"{nombre} ({fisica.NOTACION_INERCIA[nombre]})"
-        pred = a_libre / (1.0 + inercia)
-        rodando[etiqueta] = {
-            "aceleracion_predicha_m_s2": round(pred, 4),
-            "sigmas_de_diferencia": round(abs(a - pred) / sigma_a, 2) if sigma_a else None,
-        }
 
     mu_d = _vu(c["mu_d_si_desliza"])
     mu_e = g["objetos"].get(objeto, {}).get("mu_estatico")
     contradiccion = None
     if mu_d and mu_e and mu_d["valor"] > mu_e[0]:
         contradiccion = (
-            f"mu_d = {mu_d['valor']:.3f} saldria MAYOR que mu_e = {mu_e[0]:.3f}. "
-            f"El rozamiento dinamico no puede superar al estatico, asi que la "
-            f"hipotesis de deslizamiento puro no se sostiene para este caso."
+            f"mu_d = {mu_d['valor']:.3f} sale MAYOR que mu_e = {mu_e[0]:.3f}. "
+            f"El rozamiento dinamico no puede superar al estatico, asi que el "
+            f"deslizamiento puro no cierra para este caso. La causa NO es "
+            f"rodadura: esta descartada porque predice mas aceleracion que la "
+            f"medida y porque el mismo sintoma aparece en el jabon y la esponja, "
+            f"que no ruedan. Lo que hay que revisar es el ensayo manual de "
+            f"angulo critico, el angulo del plano y la escala px/cm "
+            f"(hallazgos.md seccion 4)."
         )
 
     return {
@@ -375,21 +371,20 @@ def comparar_hipotesis(objeto: str, condicion: str) -> dict:
         "angulo_grados": _vu(c["angulo_grados"]),
         "aceleracion_medida_m_s2": _vu([a, sigma_a]),
         "n_corridas": c["n_confiables"],
-        "hipotesis_desliza": {
-            "a_sin_rozamiento_m_s2": round(a_libre, 4),
-            "mu_dinamico_necesario": mu_d,
-            "mu_estatico_medido": _vu(mu_e),
-            "contradiccion": contradiccion,
-        },
-        "hipotesis_rueda": {
-            "factor_1_mas_I_sobre_mR2_medido": _vu(c.get("factor_inercia_si_rueda")),
-            "predicciones": rodando,
-            "nota": (
-                "Si el cuerpo rueda sin deslizar, el factor medido tiene que dar "
-                "el mismo numero en los tres angulos, y entre 1.4 y 2.0 para un "
-                "cilindro. Conviene pedir resumen_por_condicion y comparar."
-            ),
-        },
+        "modelo": "deslizamiento: a = g (sen(theta) - mu cos(theta))",
+        "a_sin_rozamiento_m_s2": round(a_libre, 4),
+        "sigmas_bajo_la_caida_libre": (
+            round((a_libre - a) / sigma_a, 2) if sigma_a else None
+        ),
+        "mu_dinamico": mu_d,
+        "mu_estatico_medido": _vu(mu_e),
+        "contradiccion": contradiccion,
+        "nota_rodadura": (
+            "La hipotesis de rodadura sin deslizar se verifico y quedo "
+            "descartada; no se calcula mas. Si preguntan por ella, la respuesta "
+            "es que no: g*sen(theta)/2 es el minimo que podria dar cualquier "
+            "cuerpo rodando y ya es mayor que la aceleracion medida."
+        ),
     }
 
 
@@ -462,7 +457,7 @@ HERRAMIENTAS = [
     datos_del_laboratorio,
     listar_corridas,
     detalle_corrida,
-    comparar_hipotesis,
+    contrastar_deslizamiento,
     inventario_videos,
     leer_documento,
 ]

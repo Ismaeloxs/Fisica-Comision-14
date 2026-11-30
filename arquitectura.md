@@ -27,8 +27,8 @@ Salidas que pide la consigna, y dónde están:
 | 2 | `v(t)` y `a(t)` crudas y filtradas, comparadas | `cinematica.derivar()`, pestaña Gráficos | ✅ |
 | 3 | μ dinámico **por regresión sobre varios ángulos** | parcial: hay μ por condición en `global.json` | ⏳ |
 | 4 | Comparación de μ entre materiales | `lote.agregar()` → `global.json` | ✅ |
-| 5 | Diagrama de cuerpo libre | `fisica.cuerpo_libre()` | ✅ (falta plano horizontal) |
-| 6 | Chequeo: ¿desliza o rueda? | `fisica.diagnosticar()` | ✅ |
+| 5 | Diagrama de cuerpo libre | `fisica.cuerpo_libre()` + `diagrama.py`, dibujado sobre un cuadro del video | ✅ (falta plano horizontal) |
+| 6 | Chequeo: ¿desliza o rueda? | cerrado: **desliza**. La verificación está en [hallazgos.md](hallazgos.md) §4 y la guarda contra reintroducir el modelo, en `test_fisica.py` | ✅ |
 | 7 | Todo número con unidad e incerteza propagada | `uncertainties` en todo el núcleo | ✅ |
 | 8 | Sección de limitaciones | [hallazgos.md](hallazgos.md) §5 | ✅ |
 
@@ -78,9 +78,9 @@ qué funciones llamó y comparar con el JSON.
                             ▼
  video.mp4 ─► calibracion ─► tracking ─► cinematica ─► fisica
                    │            │            │           │
-            papel rosa:     centroide    ajuste de    ¿desliza
-            px/cm y eje     por cuadro,  s(t)         o rueda?
-            de la rampa     ventana útil → a ± σ      → μ_d, DCL
+            papel rosa:     centroide    ajuste de    desliza:
+            px/cm y eje     por cuadro,  s(t)         μ_d y el
+            de la rampa     ventana útil → a ± σ      DCL
                             └──────────── medir.py ───────────┘
                                             │
                            ┌────────────────┼────────────────┐
@@ -145,8 +145,8 @@ Y el historial muestra qué dato produjo qué resultado, separado de los cambios
 de código.
 
 Qué vive en datos: alturas, masas, hipotenusa, largo del patrón, fps declarado,
-rangos HSV. Qué vive en código: las ecuaciones, `g`, los momentos de inercia,
-los criterios de recorte de ventana.
+rangos HSV. Qué vive en código: las ecuaciones, `g`, los criterios de recorte de
+ventana.
 
 Esta regla se violó dos veces (el largo del patrón y los rangos HSV volvieron al
 código en una rama) y está documentado en [correcciones.md](correcciones.md) §4
@@ -167,6 +167,12 @@ callado.
 y `versor_rampa` para proyectar.
 
 **`Trayectoria`** (tracking) — las detecciones por cuadro más la cobertura.
+
+**`Escena`** (diagrama) — el diagrama de cuerpo libre resuelto en geometría:
+las flechas ya en píxeles de la imagen, con sus dos escalas (px/N para las
+fuerzas, px/(m/s²) para la aceleración). Está separada del dibujo a propósito,
+porque los errores que importan —un signo, una perpendicular al revés— son
+numéricos y así se pueden testear sin abrir una ventana.
 
 **`Cinematica`** (cinematica) — `aceleracion` y `v_inicial` como ufloat, los
 diagnósticos del ajuste (residuo, χ²) y las series derivadas.

@@ -92,3 +92,29 @@ def test_la_lista_se_refresca_sin_videos_y_sin_romper(ventana, tmp_path) -> None
     ventana.carpeta = tmp_path
     ventana._refrescar_lista()
     assert ventana.videos == []
+
+
+@pytest.mark.verde
+def test_el_cuerpo_libre_se_pinta_en_su_pestania(ventana) -> None:
+    """La pestania nueva: un cuadro del video con las fuerzas dibujadas encima.
+    Aca solo se controla que el visor la llene; las direcciones de las flechas
+    las verifica test_diagrama.py."""
+    from test_diagrama import corrida_falsa
+
+    ventana._pintar_cuerpo_libre(corrida_falsa(), None)
+    ejes = ventana.fig_dcl.axes
+    assert ejes, "la figura del cuerpo libre quedo vacia"
+    textos = " ".join(t.get_text() for t in ejes[0].texts)
+    assert "P = m g" in textos and "a = " in textos
+
+
+@pytest.mark.rojo
+def test_sin_fuerzas_la_pestania_explica_por_que_y_no_rompe(ventana) -> None:
+    """Corrida de angulo critico: no hay theta fijo, asi que no hay diagrama.
+    Una pestania en blanco parece un error del programa; el motivo escrito, no."""
+    from test_diagrama import corrida_falsa
+
+    ventana._pintar_cuerpo_libre(corrida_falsa(con_fuerzas=False), None)
+    textos = " ".join(t.get_text() for t in ventana.fig_dcl.axes[0].texts)
+    assert "Sin diagrama de cuerpo libre" in textos
+    assert "angulo critico" in textos

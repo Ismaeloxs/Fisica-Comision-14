@@ -164,12 +164,10 @@ def agregar(
                 # implementacion de la misma fisica que podia separarse de la
                 # original sin que nada avisara.
                 mu = fisica.mu_dinamico(a, theta)
-                inercia = fisica.factor_inercia_si_rodara(a, theta)
 
                 entrada["angulo_grados"] = [math.degrees(theta.n), math.degrees(theta.s)]
                 entrada["fuente_theta"] = fuente_theta
                 entrada["mu_d_si_desliza"] = [mu.n, mu.s]
-                entrada["factor_inercia_si_rueda"] = [inercia.n, inercia.s]
         else:
             entrada["aceleracion_media"] = None
             entrada["nota"] = "menos de 2 corridas confiables: no se puede dar dispersion"

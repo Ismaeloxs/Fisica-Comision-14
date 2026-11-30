@@ -59,7 +59,7 @@ def paquetes_declarados() -> list[str]:
 @pytest.mark.verde
 def test_los_modulos_del_agente_importan() -> None:
     for nombre in ("referencia", "inventario", "calibracion", "tracking",
-                   "cinematica", "fisica", "medir", "lote"):
+                   "cinematica", "fisica", "diagrama", "medir", "lote"):
         importlib.import_module(nombre)
 
 

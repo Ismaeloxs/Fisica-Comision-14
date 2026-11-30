@@ -73,11 +73,15 @@ def test_detalle_de_una_corrida_conocida() -> None:
 
 
 @pytest.mark.verde
-def test_comparar_hipotesis_trae_las_dos() -> None:
-    r = H.comparar_hipotesis("tapa", "4libros")
-    assert "hipotesis_desliza" in r and "hipotesis_rueda" in r
-    assert r["hipotesis_desliza"]["mu_dinamico_necesario"]["valor"] > 0
-    assert len(r["hipotesis_rueda"]["predicciones"]) == 3
+def test_contrastar_deslizamiento_da_los_dos_coeficientes() -> None:
+    r = H.contrastar_deslizamiento("tapa", "4libros")
+    assert r["mu_dinamico"]["valor"] > 0
+    assert r["mu_estatico_medido"]["valor"] > 0
+    assert r["a_sin_rozamiento_m_s2"] > r["aceleracion_medida_m_s2"]["valor"]
+    # La rodadura ya no se calcula: la herramienta no debe devolverla como
+    # hipotesis en juego, solo como nota de que quedo descartada.
+    assert "hipotesis_rueda" not in r
+    assert "predicciones" not in r
 
 
 @pytest.mark.verde
@@ -134,16 +138,16 @@ def test_documento_desconocido_no_lee_archivos_arbitrarios() -> None:
 
 
 @pytest.mark.rojo
-def test_comparar_hipotesis_con_combinacion_inexistente() -> None:
-    r = H.comparar_hipotesis("tapa", "7libros")
+def test_contrastar_deslizamiento_con_combinacion_inexistente() -> None:
+    r = H.contrastar_deslizamiento("tapa", "7libros")
     assert "error" in r
     assert "combinaciones" in r
 
 
 @pytest.mark.rojo
-def test_comparar_hipotesis_rechaza_el_angulo_critico() -> None:
+def test_contrastar_deslizamiento_rechaza_el_angulo_critico() -> None:
     """Ahi el cuerpo recien arranca: no hay tramo acelerado que contrastar."""
-    r = H.comparar_hipotesis("tapa", "angulo critico")
+    r = H.contrastar_deslizamiento("tapa", "angulo critico")
     assert "error" in r
 
 
@@ -218,8 +222,8 @@ def test_el_jabon_ya_mide_en_las_tres_condiciones_con_libros() -> None:
         if c["condicion"] != "angulo critico" and c["aceleracion_m_s2"]
     ]
     assert len(con_libros) == 3, (
-        "el jabon tiene que medir en 2, 3 y 4 libros. Si no, se rompio el 
-        tracker o el cache esta viejo: correr lote.py"
+        "el jabon tiene que medir en 2, 3 y 4 libros. Si no, se rompio el "
+        "tracker o el cache esta viejo: correr lote.py"
     )
 
 
@@ -232,9 +236,10 @@ def test_estado_del_proyecto_lista_las_limitaciones() -> None:
 
 @pytest.mark.amarillo
 def test_la_contradiccion_de_la_tapa_se_reporta() -> None:
-    r = H.comparar_hipotesis("tapa", "4libros")
-    assert r["hipotesis_desliza"]["contradiccion"], (
-        "ya no se denuncia que mu_d > mu_e para la tapa"
+    r = H.contrastar_deslizamiento("tapa", "4libros")
+    assert r["contradiccion"], "ya no se denuncia que mu_d > mu_e para la tapa"
+    assert "no es" in r["contradiccion"].lower(), (
+        "la contradiccion tiene que aclarar que la causa no es rodadura"
     )
 
 
