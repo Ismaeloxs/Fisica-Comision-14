@@ -12,6 +12,7 @@ separando con el tiempo.
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 import math
 from dataclasses import dataclass
@@ -35,6 +36,7 @@ from tracking import (
     ventana_deslizamiento,
     verificar_perfiles,
 )
+import angulos_agente
 import fisica
 from inventario import CARPETA_VIDEOS, OBJETO_A_CLAVE, parsear_nombre
 
@@ -42,6 +44,12 @@ RAIZ = Path(__file__).resolve().parents[2]
 FPS = 120.0
 
 CONDICION_A_ANGULO = {"4libros": "angulo_1", "3libros": "angulo_2", "2libros": "angulo_3"}
+
+# De donde salen el angulo del plano y el mu estatico para la fisica:
+#   "agente":      medidos en los videos (datos/agente/angulos.json, generado
+#                  por angulos_agente.py). Lo que falte cae a laboratorio.
+#   "laboratorio": los del Grupo 3 (datos/referencia/laboratorio.json).
+FUENTE_ANGULOS_DEFAULT = "agente"
 
 
 class ErrorMedicion(RuntimeError):
@@ -86,6 +94,8 @@ class Corrida:
     theta: Any | None
     mu_estatico: Any | None
     diagnostico: Any | None
+    fuente_theta: str = ""
+    fuente_mu_e: str = ""
 
     @property
     def recorrido_cm(self) -> float:
@@ -98,6 +108,48 @@ class Corrida:
     @property
     def es_angulo_critico(self) -> bool:
         return self.condicion not in CONDICION_A_ANGULO
+
+
+def angulos_para(
+    ref, archivo: str, objeto: str, condicion: str, fuente: str = FUENTE_ANGULOS_DEFAULT
+) -> tuple[Any, str, Any, str]:
+    """(theta, de donde salio, mu_e, de donde salio) para una corrida.
+
+    Con fuente="agente" usa lo guardado por angulos_agente.py; lo que no este
+    (archivo sin generar, jabon, angulo critico) cae a laboratorio.json y la
+    descripcion lo dice.
+    """
+    lab_theta = (
+        ref.angulo_rad(CONDICION_A_ANGULO[condicion]) if condicion in CONDICION_A_ANGULO else None
+    )
+    lab_mu = ref.mu_estatico(OBJETO_A_CLAVE[objeto])
+    desc_lab_theta = "laboratorio: asin(h / 42 cm) con la altura anotada por el Grupo 3"
+    desc_lab_mu = "laboratorio: tan(asin(h_c / 42 cm)) con la altura anotada por el Grupo 3"
+
+    if fuente != "agente":
+        return lab_theta, desc_lab_theta, lab_mu, desc_lab_mu
+
+    ag = angulos_agente.cargar()
+    if ag is None:
+        aviso = " [no hay datos/agente/angulos.json: correr angulos_agente.py]"
+        return lab_theta, desc_lab_theta + aviso, lab_mu, desc_lab_mu + aviso
+
+    theta, desc_theta = lab_theta, desc_lab_theta
+    if lab_theta is not None:
+        t_ag = ag.angulo_rad(archivo, condicion)
+        if t_ag is not None:
+            theta, desc_theta = t_ag, ag.descripcion_angulo(archivo, condicion)
+        else:
+            desc_theta += " [el agente no tiene esta condicion]"
+
+    mu, desc_mu = lab_mu, desc_lab_mu
+    m_ag = ag.mu_estatico(objeto)
+    if m_ag is not None:
+        mu, desc_mu = m_ag, ag.descripcion_mu_e(objeto)
+    else:
+        motivo = ag.datos.get("criticos", {}).get(objeto, {}).get("motivo", "no medido")
+        desc_mu += f" [el agente no lo mide: {motivo}]"
+    return theta, desc_theta, mu, desc_mu
 
 
 # Tolerancia del control de angulo. Es generosa a proposito: el angulo que se
@@ -146,8 +198,14 @@ def _chequear_angulo(cal: Any, theta: Any | None) -> dict:
     }
 
 
-def analizar_corrida(ruta: Path, objeto_forzado: str | None = None) -> Corrida:
+def analizar_corrida(
+    ruta: Path,
+    fuente_angulos: str = FUENTE_ANGULOS_DEFAULT,
+    objeto_forzado: str | None = None,
+) -> Corrida:
     """Video -> aceleracion y diagnostico. No imprime: devuelve todo.
+
+    fuente_angulos elige de donde salen theta y mu_e (ver FUENTE_ANGULOS_DEFAULT).
 
     objeto_forzado cambia el perfil de color que se usa, dejando el resto
     igual. El objeto normalmente sale del nombre del archivo; forzarlo sirve
@@ -230,12 +288,9 @@ def analizar_corrida(ruta: Path, objeto_forzado: str | None = None) -> Corrida:
     a_final = ufloat(a.n, math.hypot(a.s, abs(a.n) * rel_escala))
 
     # --- 5. fisica ---
-    theta = (
-        ref.angulo_rad(CONDICION_A_ANGULO[condicion])
-        if condicion in CONDICION_A_ANGULO
-        else None
+    theta, fuente_theta, mu_e, fuente_mu_e = angulos_para(
+        ref, ruta.name, objeto, condicion, fuente_angulos
     )
-    mu_e = ref.mu_estatico(OBJETO_A_CLAVE[objeto])
     masa = ref.objetos[OBJETO_A_CLAVE[objeto]].masa_kg
     diag = (
         fisica.diagnosticar(a_final, theta, mu_e, masa) if theta is not None else None
@@ -268,6 +323,8 @@ def analizar_corrida(ruta: Path, objeto_forzado: str | None = None) -> Corrida:
         theta=theta,
         mu_estatico=mu_e,
         diagnostico=diag,
+        fuente_theta=fuente_theta,
+        fuente_mu_e=fuente_mu_e,
     )
 
 
@@ -337,7 +394,12 @@ def informe_texto(c: Corrida) -> str:
         f"  a por diferencias = {np.median(cin.a_filtrada):.3f} m/s^2 (mediana, filtrada)",
     ]
     if c.diagnostico is not None:
-        lineas += ["\nFISICA", fisica.informe(c.diagnostico)]
+        lineas += [
+            "\nFISICA",
+            f"  angulo del plano de: {c.fuente_theta}",
+            f"  mu estatico de:      {c.fuente_mu_e}",
+            fisica.informe(c.diagnostico),
+        ]
     return "\n".join(lineas)
 
 
@@ -357,6 +419,10 @@ def resumen_dict(c: Corrida) -> dict:
         "aceleracion": [c.aceleracion.n, c.aceleracion.s],
         "residuo_rms_mm": 1000 * c.cin.residuo_rms,
         "chi2_reducido": c.cin.chi2_reducido,
+        "theta_grados": [math.degrees(c.theta.n), math.degrees(c.theta.s)] if c.theta is not None else None,
+        "fuente_theta": c.fuente_theta,
+        "mu_estatico": [c.mu_estatico.n, c.mu_estatico.s] if c.mu_estatico is not None else None,
+        "fuente_mu_estatico": c.fuente_mu_e,
         "mu_d_si_desliza": [diag.mu_d_si_desliza.n, diag.mu_d_si_desliza.s] if diag else None,
         "masa_kg": [c.masa_kg.n, c.masa_kg.s],
         "fuerzas_N": (
@@ -379,11 +445,90 @@ def resumen_dict(c: Corrida) -> dict:
     }
 
 
-def medir(ruta: Path, verbose: bool = True) -> dict:
-    corrida = analizar_corrida(ruta)
+SALIDA_SERIES = RAIZ / "resultados" / "series"
+
+
+def guardar_csv(c: Corrida, destino: Path | None = None) -> Path:
+    """Guarda la serie temporal de la ventana util (Paso 4 y 5 de la consigna).
+
+    Incluye (t, x, y, sigma_x, sigma_y) en pixeles y en metros, mas la
+    posicion sobre la rampa s(t) y sus derivadas v(t) y a(t), crudas y
+    filtradas.
+    """
+    if destino is None:
+        SALIDA_SERIES.mkdir(parents=True, exist_ok=True)
+        destino = SALIDA_SERIES / f"{c.ruta.stem.replace(' ', '_')}.csv"
+    else:
+        destino.parent.mkdir(parents=True, exist_ok=True)
+
+    dets = c.tray.detecciones[c.i0 : c.i1]
+    escala_m = c.cal.px_por_cm.n * 100.0
+    x0, y0 = dets[0].x_px, dets[0].y_px
+
+    with destino.open("w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        w.writerow(
+            [
+                "frame",
+                "t_s",
+                "x_px",
+                "y_px",
+                "sigma_x_px",
+                "sigma_y_px",
+                "x_m",
+                "y_m",
+                "sigma_x_m",
+                "sigma_y_m",
+                "s_m",
+                "sigma_s_m",
+                "s_filtrada_m",
+                "v_cruda_m_s",
+                "v_filtrada_m_s",
+                "a_cruda_m_s2",
+                "a_filtrada_m_s2",
+            ]
+        )
+        for k, d in enumerate(dets):
+            xm = (d.x_px - x0) / escala_m
+            ym = (d.y_px - y0) / escala_m
+            w.writerow(
+                [
+                    d.frame,
+                    f"{c.t[k]:.6f}",
+                    f"{d.x_px:.2f}",
+                    f"{d.y_px:.2f}",
+                    f"{c.sigma_px:.3f}",
+                    f"{c.sigma_px:.3f}",
+                    f"{xm:.6f}",
+                    f"{ym:.6f}",
+                    f"{c.sigma_s_m:.6f}",
+                    f"{c.sigma_s_m:.6f}",
+                    f"{c.s_m[k]:.6f}",
+                    f"{c.sigma_s_m:.6f}",
+                    f"{c.cin.s_filtrada[k]:.6f}",
+                    f"{c.cin.v_cruda[k]:.6f}",
+                    f"{c.cin.v_filtrada[k]:.6f}",
+                    f"{c.cin.a_cruda[k]:.6f}",
+                    f"{c.cin.a_filtrada[k]:.6f}",
+                ]
+            )
+    return destino
+
+
+def medir(
+    ruta: Path,
+    verbose: bool = True,
+    ruta_csv: Path | None = None,
+    fuente_angulos: str = FUENTE_ANGULOS_DEFAULT,
+) -> dict:
+    corrida = analizar_corrida(ruta, fuente_angulos)
+    archivo_csv = guardar_csv(corrida, ruta_csv)
     if verbose:
         print(informe_texto(corrida))
-    return resumen_dict(corrida)
+        print(f"\n-> CSV serie temporal: {archivo_csv}")
+    res = resumen_dict(corrida)
+    res["archivo_csv"] = str(archivo_csv)
+    return res
 
 
 def main() -> None:
@@ -391,6 +536,17 @@ def main() -> None:
     p.add_argument("video", help="nombre del archivo dentro de la carpeta de videos")
     p.add_argument("--carpeta", type=Path, default=CARPETA_VIDEOS)
     p.add_argument("--json", type=Path, help="guardar el resultado en este archivo")
+    p.add_argument(
+        "--csv",
+        type=Path,
+        help="ruta donde guardar el CSV con la serie temporal (por defecto resultados/series/<video>.csv)",
+    )
+    p.add_argument(
+        "--angulos",
+        choices=["agente", "laboratorio"],
+        default=FUENTE_ANGULOS_DEFAULT,
+        help="de donde sacar el angulo del plano y el mu estatico (default: agente)",
+    )
     args = p.parse_args()
 
     ruta = args.carpeta / args.video
@@ -398,14 +554,14 @@ def main() -> None:
         raise SystemExit(f"No existe: {ruta}")
 
     try:
-        resultado = medir(ruta)
+        resultado = medir(ruta, ruta_csv=args.csv, fuente_angulos=args.angulos)
     except ErrorMedicion as e:
         raise SystemExit(str(e)) from e
 
     if args.json:
         args.json.parent.mkdir(parents=True, exist_ok=True)
         args.json.write_text(json.dumps(resultado, indent=2, ensure_ascii=False), encoding="utf-8")
-        print(f"\n-> {args.json}")
+        print(f"-> JSON resumen:       {args.json}")
 
 
 if __name__ == "__main__":
