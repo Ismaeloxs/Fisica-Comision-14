@@ -6,7 +6,7 @@ Con el entorno activado (que la línea empiece con `(.venv)`):
 python -m pytest
 ```
 
-**189 tests.** Los marcados `video` necesitan los archivos del laboratorio y se
+**196 tests.** Los marcados `video` necesitan los archivos del laboratorio y se
 saltean solos si faltan; los marcados `red` no corren salvo que se pidan.
 
 ## Las tres categorías
@@ -54,6 +54,7 @@ por defecto.
 | `test_lote.py` | Filtros de calidad, agregación por condición y coherencia de la fuente de ángulos | 24 |
 | `test_herramientas.py` | Las funciones que el modelo de lenguaje puede llamar | 38 |
 | `test_llm.py` | Esquemas, registro de herramientas y elección de proveedor | 21 |
+| `test_mcp.py` | Que el servidor MCP publique las mismas herramientas que el chat | 7 |
 | `test_entorno.py` | Dependencias instaladas y degradación sin ellas | 12 |
 | `test_integracion.py` | Pipeline completo sobre un video real | 20 |
 | `test_visor.py` | Que la ventana se arme entera y las perillas lleguen al motor | 7 |

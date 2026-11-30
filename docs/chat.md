@@ -139,3 +139,74 @@ Lo que **no** hace:
   que, pero arreglarlo es codigo.
 - No inventa los datos que faltan. Si una condicion no tiene corridas
   confiables, lo dice.
+
+---
+
+# El agente como servidor MCP
+
+Hay una segunda puerta a los mismos datos: `src/agente/mcp_servidor.py` publica
+las **mismas ocho herramientas** por [MCP](https://modelcontextprotocol.io), el
+protocolo con el que un cliente de IA (Claude Code, Claude Desktop, Gemini CLI)
+descubre y llama funciones de un programa local.
+
+No reemplaza nada. La pestania "Chat IA" sigue igual, con su clave y su prompt.
+
+## Que cambia respecto del chat del visor
+
+| | Chat IA del visor | Servidor MCP |
+|---|---|---|
+| Quien pone el modelo | el `.env` del proyecto | el cliente |
+| Hace falta clave de API | si | **no** |
+| Que ve ademas de las herramientas | nada | el repo entero |
+| Donde se usa | adentro del visor | en el editor o la app del cliente |
+
+Las dos cosas que lo hacen util: un integrante **sin clave configurada** puede
+igual preguntarle a los datos, y el cliente puede **cruzar un numero de
+`resultados/` con el codigo que lo produjo**, que es justo lo que el chat del
+visor no puede hacer porque solo tiene las herramientas.
+
+## Como se engancha
+
+Ya esta registrado en `.mcp.json`, en la raiz del repo:
+
+```json
+{
+  "mcpServers": {
+    "agente-rozamiento": {
+      "command": ".venv/Scripts/python.exe",
+      "args": ["src/agente/mcp_servidor.py"]
+    }
+  }
+}
+```
+
+Abriendo la carpeta del proyecto con un cliente que lea ese archivo, el
+servidor arranca solo. **En Linux o macOS** hay que cambiar el interprete por
+`.venv/bin/python`: el venv no pone el ejecutable en el mismo lugar.
+
+Para probarlo a mano, sin cliente:
+
+```powershell
+python src/agente/mcp_servidor.py
+```
+
+Se queda esperando por la entrada estandar, que es lo correcto: el protocolo
+viaja por stdin/stdout. Se corta con `Ctrl+C`. La prueba de verdad la hace
+`tests/test_mcp.py`, que levanta el proceso igual que lo haria el cliente y le
+pide la lista de herramientas.
+
+## Por que no hay definiciones de herramientas en ese archivo
+
+Las ocho salen de `llm/herramientas.py` y las instrucciones del servidor salen
+de `llm/base.SISTEMA`, sin copiarlas. Si `mcp_servidor.py` redeclarara las
+herramientas, serian **tres** lugares donde corregir un docstring, y el chat
+del visor y el cliente MCP podrian contestar cosas distintas sobre la misma
+corrida. Es el mismo problema que
+[correcciones.md](../correcciones.md) seccion 1 documenta con la formula de mu
+escrita en tres modulos. Hay tests que lo vigilan: uno compara la lista
+publicada contra `HERRAMIENTAS` y otro verifica que las instrucciones sigan
+saliendo de `SISTEMA`.
+
+Agregar una herramienta sigue siendo escribir una funcion en
+`llm/herramientas.py` y sumarla a `HERRAMIENTAS`: aparece sola en el chat de
+Gemini, en el de Claude y en el servidor MCP.

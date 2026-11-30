@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "agente-rozamiento": {
+      "command": ".venv/Scripts/python.exe",
+      "args": ["src/agente/mcp_servidor.py"]
+    }
+  }
+}

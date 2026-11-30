@@ -59,6 +59,12 @@ decorativas: si una miente, el modelo llama mal a la función. Están en
 Corolario práctico: **una respuesta del chat es auditable**, porque se puede ver
 qué funciones llamó y comparar con el JSON.
 
+Esas mismas funciones se publican además por MCP
+([`mcp_servidor.py`](src/agente/mcp_servidor.py)), así que un cliente externo
+—Claude Code, Claude Desktop— contesta con los mismos números y sin necesidad
+de una clave de API. La lista de herramientas se escribe **una sola vez**; ver
+[docs/chat.md](docs/chat.md).
+
 ---
 
 ## 3. El flujo real
@@ -91,7 +97,8 @@ qué funciones llamó y comparar con el JSON.
                                       resultados/
                                    corridas.json + global.json
                                             │
-                                         llm/  →  chat
+                                         llm/  →  chat (visor y consola)
+                                            └──→  mcp_servidor.py → cliente MCP
 ```
 
 ### Por qué `medir.py` es el único orquestador
@@ -132,6 +139,8 @@ produjo, series incluidas. Quien quiera mostrarlo lo formatea.
 | [`lote.py`](src/agente/lote.py) | Las 61 corridas y el agregado | No reimplementa física: importa `fisica` |
 | [`visor.py`](src/agente/visor.py) | La ventana | No calcula: solo muestra |
 | [`llm/`](src/agente/llm/) | La capa de chat | No calcula: solo lee el caché |
+| [`diagrama.py`](src/agente/diagrama.py) | El cuerpo libre sobre un cuadro del video | La geometría se resuelve aparte del dibujo, para poder testearla |
+| [`mcp_servidor.py`](src/agente/mcp_servidor.py) | Las mismas herramientas, por MCP | No define herramientas: las toma de `llm/herramientas.py` |
 
 ### Dato contra código
 

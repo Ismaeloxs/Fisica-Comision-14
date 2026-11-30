@@ -29,7 +29,7 @@ Ningún número viaja sin incerteza: todo sale como valor ± σ.
 | [hallazgos.md](hallazgos.md) | Qué resultados dieron los 61 videos y qué limitaciones quedan abiertas. |
 | [correcciones.md](correcciones.md) | Qué se corrigió del código y por qué importa físicamente. |
 | [arquitectura.md](arquitectura.md) | Por qué el código está organizado así. Para quien lo vaya a modificar. |
-| [docs/chat.md](docs/chat.md) | Cómo configurar y usar la pestaña de Chat IA. |
+| [docs/chat.md](docs/chat.md) | Cómo configurar y usar la pestaña de Chat IA, y el servidor MCP. |
 | [docs/tests.md](docs/tests.md) | Cómo están organizados los tests y qué cubre cada uno. |
 
 ---
@@ -127,6 +127,7 @@ src/agente/
   visor.py          la ventana
   chat_ui.py        el panel de chat dentro de la ventana
   chat.py           el chat por consola
+  mcp_servidor.py   las mismas herramientas, servidas por MCP
   llm/              la capa de modelos de lenguaje y sus herramientas
 
 datos/referencia/   los datos del laboratorio (van al repo: son el experimento)

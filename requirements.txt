@@ -29,5 +29,10 @@ anthropic==2.8.0
 google-genai==3.3.0
 python-dotenv==1.2.4
 
+# --- el agente como servidor MCP: publica las mismas herramientas del chat
+# --- para Claude Code / Claude Desktop / Gemini CLI. Tambien opcional: nada
+# --- del pipeline ni del visor lo importa.
+mcp==2.3.0
+
 # --- tests ---
 pytest==9.2.0
