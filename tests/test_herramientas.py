@@ -38,7 +38,12 @@ def test_toda_herramienta_tiene_nombre_y_docstring(funcion) -> None:  # noqa: AN
 
 @pytest.mark.verde
 def test_las_que_no_llevan_argumentos_devuelven_json() -> None:
-    for funcion in (H.estado_del_proyecto, H.datos_del_laboratorio, H.inventario_videos):
+    for funcion in (
+        H.estado_del_proyecto,
+        H.datos_del_laboratorio,
+        H.angulos_del_agente,
+        H.inventario_videos,
+    ):
         assert serializable(funcion()) > 100, funcion.__name__
 
 
@@ -87,7 +92,15 @@ def test_contrastar_deslizamiento_da_los_dos_coeficientes() -> None:
 @pytest.mark.verde
 @pytest.mark.parametrize(
     "doc",
-    ["arquitectura", "hallazgos", "correcciones", "como_usarlo", "readme", "datos_laboratorio"],
+    [
+        "arquitectura",
+        "hallazgos",
+        "correcciones",
+        "como_usarlo",
+        "readme",
+        "datos_laboratorio",
+        "angulos_agente",
+    ],
 )
 def test_leer_cada_documento(doc: str) -> None:
     r = H.leer_documento(doc)
@@ -247,6 +260,6 @@ def test_la_contradiccion_de_la_tapa_se_reporta() -> None:
 def test_ninguna_respuesta_es_demasiado_grande_para_el_contexto() -> None:
     """Un resultado gigante quema contexto y plata. 40 kB es el techo sano."""
     for funcion in (H.estado_del_proyecto, H.resumen_por_condicion, H.listar_corridas,
-                    H.datos_del_laboratorio, H.inventario_videos):
+                    H.datos_del_laboratorio, H.angulos_del_agente, H.inventario_videos):
         tam = serializable(funcion())
         assert tam < 40_000, f"{funcion.__name__} devuelve {tam} caracteres"

@@ -39,7 +39,7 @@ matplotlib.use("TkAgg")
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg  # noqa: E402
 from matplotlib.figure import Figure  # noqa: E402
 
-from calidad import ventana_corta  # noqa: E402
+from calidad import descartar, ventana_corta  # noqa: E402
 from diagrama import dibujar_cuerpo_libre, indice_cuadro_medio  # noqa: E402
 from inventario import (  # noqa: E402
     CARPETA_VIDEOS,
@@ -55,7 +55,9 @@ from medir import (  # noqa: E402
     analizar_corrida,
     guardar_csv,
     informe_texto,
+    resumen_dict,
 )
+from referencia import cargar as cargar_referencia  # noqa: E402
 
 FONDO = "#f4f4f6"
 TARJETA = "#ffffff"
@@ -656,9 +658,10 @@ class Visor(tk.Tk):
         grilla.columnconfigure(0, weight=1, uniform="col")
         grilla.columnconfigure(1, weight=1, uniform="col")
 
+        patron = cargar_referencia().patron_cm
         cal = Tarjeta(grilla, "Calibracion")
         cal.agregar("escala", f"{c.cal.px_por_cm:.2f} px/cm")
-        cal.agregar("papel rosa", f"{c.cal.largo_papel_px:.1f} px = 7.5 cm")
+        cal.agregar("papel rosa", f"{c.cal.largo_papel_px:.1f} px = {patron.n:g} cm")
         cal.agregar("eje de la rampa", f"{math.degrees(c.cal.angulo_rampa_rad):.2f}°")
         if c.chequeo_escala.get("disponible"):
             cal.agregar(
@@ -684,6 +687,9 @@ class Visor(tk.Tk):
         seg.agregar("duracion", f"{c.duracion_s:.2f} s")
         seg.agregar("recorrido", f"{c.recorrido_cm:.1f} cm")
         seg.nota(f"Fin de la ventana: {c.motivo_fin}")
+        for aviso in c.avisos_perfil:
+            if f"'{c.objeto}'" in aviso or "'post_it_rosa'" in aviso:
+                seg.nota(f"Perfil HSV: {aviso}", "#8a5a10")
         seg.grid(row=0, column=1, sticky="nsew", padx=(6, 0), pady=(0, 10))
 
         cin = Tarjeta(grilla, "Cinematica")
@@ -948,11 +954,18 @@ class Visor(tk.Tk):
             return
         c = medida.corrida
         mu = c.diagnostico.mu_d_si_desliza if c.diagnostico else None
+        ficha = resumen_dict(c)
+        ficha["error"] = None
+        ok, motivo = descartar(ficha)
         floja = ventana_corta(len(c.t), c.recorrido_cm)
+        etiqueta = () if ok and not floja else (("error",) if not ok else ("flojo",))
+        veredicto = c.diagnostico.veredicto if c.diagnostico else "angulo critico"
+        if not ok and not c.es_angulo_critico:
+            veredicto = f"descartada: {motivo}"
         self.tabla.insert(
             "",
             tk.END,
-            tags=("flojo",) if floja else (),
+            tags=etiqueta,
             values=(
                 c.ruta.stem,
                 len(c.t),
@@ -960,18 +973,30 @@ class Visor(tk.Tk):
                 f"{c.aceleracion.n:.3f} ± {c.aceleracion.s:.3f}",
                 f"{c.cin.chi2_reducido:.1f}",
                 f"{mu.n:.4f}" if mu else "-",
-                c.diagnostico.veredicto if c.diagnostico else "angulo critico",
+                veredicto,
             ),
         )
 
     def _cerrar_lote(self) -> None:
         self._ocupar(False)
-        buenas = [m.corrida for m in self.resultados_lote if m.corrida is not None]
-        fallidas = len(self.resultados_lote) - len(buenas)
+        medidas = [m.corrida for m in self.resultados_lote if m.corrida is not None]
+        fallidas = len(self.resultados_lote) - len(medidas)
+        buenas = []
+        descartadas = 0
+        for c in medidas:
+            ficha = resumen_dict(c)
+            ficha["error"] = None
+            ok, _ = descartar(ficha)
+            if ok:
+                buenas.append(c)
+            else:
+                descartadas += 1
 
         if not buenas:
-            self.resumen_lote.configure(text=f"Ninguna corrida se pudo medir ({fallidas} fallaron)")
-            self.var_estado.set("Lote terminado sin resultados")
+            self.resumen_lote.configure(
+                text=f"Ninguna corrida confiable ({descartadas} descartadas, {fallidas} con error)"
+            )
+            self.var_estado.set("Lote terminado sin corridas confiables")
             return
 
         aceleraciones = np.array([c.aceleracion.n for c in buenas])
@@ -984,8 +1009,10 @@ class Visor(tk.Tk):
 
         texto = (
             f"a = {media:.3f} ± {dispersion:.3f} m/s²   "
-            f"(dispersion entre {len(buenas)} repeticiones: {relativa:.0%})"
+            f"(dispersion entre {len(buenas)} repeticiones confiables: {relativa:.0%})"
         )
+        if descartadas:
+            texto += f"   —  {descartadas} descartada(s) por calidad"
         if fallidas:
             texto += f"   —  {fallidas} corrida(s) no se pudieron medir"
         flojas = [

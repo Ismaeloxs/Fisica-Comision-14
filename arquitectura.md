@@ -25,16 +25,15 @@ Salidas que pide la consigna, y dónde están:
 |---|---|---|---|
 | 1 | Tabla `(t, x, y, σx, σy)` por corrida | `resultados/series/*.csv` vía `medir.guardar_csv()` | ✅ |
 | 2 | `v(t)` y `a(t)` crudas y filtradas, comparadas | `cinematica.derivar()`, pestaña Gráficos | ✅ |
-| 3 | μ dinámico **por regresión sobre varios ángulos** | parcial: hay μ por condición en `global.json` | ⏳ |
+| 3 | μ dinámico **por regresión sobre varios ángulos** | `fisica.regresion_mu()` → `global.json` + `resultados/regresion_mu.png` | ✅ |
 | 4 | Comparación de μ entre materiales | `lote.agregar()` → `global.json` | ✅ |
 | 5 | Diagrama de cuerpo libre | `fisica.cuerpo_libre()` + `diagrama.py`, dibujado sobre un cuadro del video | ✅ (falta plano horizontal) |
 | 6 | Chequeo: ¿desliza o rueda? | cerrado: **desliza**. La verificación está en [hallazgos.md](hallazgos.md) §4 y la guarda contra reintroducir el modelo, en `test_fisica.py` | ✅ |
 | 7 | Todo número con unidad e incerteza propagada | `uncertainties` en todo el núcleo | ✅ |
 | 8 | Sección de limitaciones | [hallazgos.md](hallazgos.md) §5 | ✅ |
 
-El punto 3 es el que falta cerrar: hoy hay un μ por cada condición, pero no la
-regresión global sobre los tres ángulos. El punto 5 está para plano inclinado;
-el horizontal espera los videos.
+El punto 5 está completo para plano inclinado; el plano horizontal espera los
+videos del Grupo 3.
 
 ---
 
@@ -242,8 +241,11 @@ La consigna pide una sección de limitaciones. Las del programa:
   control de escala contra la rampa de 42 cm detecta discrepancias grandes, pero
   es cota inferior porque los extremos quedan tapados.
 - **El θ de la imagen es una proyección 2D.** Solo coincide con la inclinación
-  real si la cámara estaba derecha. Por eso no reemplaza al del laboratorio:
-  `medir.py` los contrasta y avisa si difieren más de 6°.
+  real si la cámara estaba perpendicular al plano (el giro de cámara sí se
+  corrige con los bordes verticales del termo). Por defecto se usa la fuente
+  `agente` (`--angulos laboratorio` alterna a la regla del Grupo 3), y
+  `medir.py` contrasta el eje del papel rosa contra el θ activo, avisando si
+  difieren más de 6°.
 - **No detecta si el cuerpo rebota o vibra**; asume deslizamiento plano.
 - **No sirve si el objeto se ocluye o sale de cuadro**; la ventana útil se
   recorta pero la cobertura baja.

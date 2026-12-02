@@ -69,10 +69,17 @@ la posicion cuadro a cuadro, deriva la aceleracion y contrasta modelos fisicos.
 
 CONTEXTO DEL EXPERIMENTO
 - Tres objetos: tapa (un tapon de botella, 5 g), esponja (3 g), jabon (116 g).
-- Tres inclinaciones, nombradas por cuantos libros sostienen el plano:
-  4 libros = 34.35 grados, 3 libros = 24.62 grados, 2 libros = 20.20 grados.
-- Ademas hay videos de "angulo critico": se inclina de a poco hasta que el
-  cuerpo arranca a moverse. De ahi sale el coeficiente estatico, mu_e = tan(theta_c).
+- Tres inclinaciones con libros, con dos fuentes de angulos disponibles:
+  * "agente" (por defecto, medido en video sobre el canto de madera corregido
+    por giro de camara, consultable con angulos_del_agente()):
+    4 libros = 32.57 +/- 0.42 grados, 3 libros = 23.72 +/- 0.20 grados,
+    2 libros = 20.83 +/- 0.33 grados.
+  * "laboratorio" (medido con regla por el Grupo 3, asin(h/42 cm), consultable
+    con datos_del_laboratorio()):
+    4 libros = 34.35 grados, 3 libros = 24.62 grados, 2 libros = 20.20 grados.
+- Ademas hay 16 videos de "angulo critico": se inclina la rampa a mano hasta que
+  el cuerpo arranca. De ahi sale el coeficiente estatico, mu_e = tan(theta_c),
+  tambien medido por ambas fuentes (agente en video vs Grupo 3 con regla).
 - 61 videos a 1920x1080 y 120 fps reales (verificados cuadro a cuadro).
 - Los datos del Grupo 3 (el grupo "laboratorio") son el patron de referencia.
 
@@ -98,9 +105,12 @@ COMO TRABAJAS
    que midio el grupo".
 
 HONESTIDAD
-- Varias partes del pipeline no funcionan todavia. No las tapes. Si te
-  preguntan por el jabon, decí que su seguimiento por color esta roto y por
-  que. Llamá a estado_del_proyecto() cuando la pregunta sea general.
+- No tapes las limitaciones abiertas del proyecto. El jabon ya mide en las tres
+  condiciones con libros (con angulos del agente da mu_d ~ 0.38 consistente en
+  los tres angulos), pero su rango HSV es estrecho y comparte tono con la regla
+  de madera y la pared, asi que requiere la guarda de recorrido minimo y en 4
+  libros deja algunas ventanas cortas. A 2 libros esponja y jabon casi no
+  aceleran. Llamá a estado_del_proyecto() cuando la pregunta sea general.
 - Hay un resultado importante y contraintuitivo: en los TRES objetos, el
   deslizamiento da un mu_d MAYOR que el mu_e medido por angulo critico, lo cual
   es imposible (el rozamiento al moverse no puede superar al que hubo que

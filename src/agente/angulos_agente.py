@@ -162,13 +162,17 @@ class AngulosAgente:
             f"{condicion} (sigma = dispersion entre ellos)"
         )
 
-    def mu_estatico(self, objeto: str) -> Variable | None:
-        """mu_e = tan(theta_c) medido por el agente, o None si no lo mide."""
+    def angulo_critico_rad(self, objeto: str) -> Variable | None:
+        """theta_c en radianes medido por el agente, o None si no lo mide."""
         c = self.datos.get("criticos", {}).get(objeto)
         if not c or c.get("fuente") != "agente":
             return None
-        th = ufloat(math.radians(c["theta_c_grados"]), math.radians(c["sigma_grados"]))
-        return umath.tan(th)
+        return ufloat(math.radians(c["theta_c_grados"]), math.radians(c["sigma_grados"]))
+
+    def mu_estatico(self, objeto: str) -> Variable | None:
+        """mu_e = tan(theta_c) medido por el agente, o None si no lo mide."""
+        th = self.angulo_critico_rad(objeto)
+        return umath.tan(th) if th is not None else None
 
     def descripcion_mu_e(self, objeto: str) -> str:
         c = self.datos["criticos"][objeto]

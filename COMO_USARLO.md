@@ -254,11 +254,13 @@ chat lee estos resultados en vez de medir en vivo.
 python src/agente/lote.py
 ```
 
-Deja dos archivos en `resultados\`:
+Deja tres archivos en `resultados\`:
 
 - `corridas.json` — una fila por video
 - `global.json` — el promedio por objeto y condición, con la dispersión entre
-  repeticiones
+  repeticiones y el **μ dinámico global por regresión sobre los ángulos**
+- `regresion_mu.png` — el gráfico de $g\sin\theta - a$ contra $g\cos\theta$ con
+  la recta ajustada por material y barras de error
 
 Para generar la versión con los ángulos del Grupo 3:
 

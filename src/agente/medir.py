@@ -194,19 +194,16 @@ MIN_RECORRIDO_TOTAL_CM = calidad.MIN_RECORRIDO_TOTAL_CM
 
 
 def _chequear_angulo(cal: Any, theta: Any | None) -> dict:
-    """Contrasta el angulo de la rampa en la imagen contra el del laboratorio.
+    """Contrasta el eje del papel rosa en la imagen contra el theta de la fisica.
 
-    El eje de la rampa ya se mide en cada video (calibracion.detectar_eje_rampa,
-    por PCA del papel rosa) pero hasta ahora se usaba SOLO para proyectar s(t):
-    nunca se comparaba con el theta que se usa para la fisica, que viene de
-    altura/hipotenusa medidas a mano. Eran dos numeros de la misma magnitud que
-    nadie confrontaba.
-
-    La comparacion no es exacta -- el angulo de la imagen depende de como estaba
-    parada la camara -- asi que no reemplaza al del laboratorio. Pero una
-    diferencia grande significa una de dos cosas, y las dos importan: la camara
-    estaba muy ladeada, o el archivo esta mal etiquetado y se esta usando el
-    theta de otra condicion.
+    El eje de proyeccion sale por PCA del papel rosa (calibracion.detectar_eje_rampa),
+    mientras que el theta que entra en las ecuaciones de Newton sale de la
+    fuente elegida (`agente`: canto de madera corregido por giro de camara;
+    `laboratorio`: asin(h/42 cm) del Grupo 3). Con `laboratorio` controla la
+    imagen contra la regla; con `agente` controla la consistencia interna entre
+    dos rasgos independientes del mismo cuadro (el papel y el canto de madera).
+    Una diferencia > 6 grados avisa que la camara estaba muy ladeada o que el
+    archivo esta mal etiquetado.
     """
     if theta is None:
         return {"disponible": False, "motivo": "corrida de angulo critico: no hay theta fijo"}
@@ -220,8 +217,8 @@ def _chequear_angulo(cal: Any, theta: Any | None) -> dict:
         "diferencia_grados": diferencia,
         "coincide": abs(diferencia) <= TOLERANCIA_ANGULO_GRADOS,
         "nota": (
-            "El angulo de la imagen depende de la orientacion de la camara, asi "
-            "que no reemplaza al del laboratorio. Solo sirve como control grueso."
+            "Contrasta el eje del papel rosa (proyeccion 2D) contra el theta "
+            "usado para la fisica como control grueso de consistencia."
         ),
     }
 
@@ -455,6 +452,9 @@ def _seccion_seguimiento(c: Corrida) -> list[str]:
             f"rango {d['offset_rango_px']:.2f} px, "
             f"corr. con v {_fmt(d['correlacion_offset_velocidad'])}",
         ]
+    for aviso in c.avisos_perfil:
+        if f"'{c.objeto}'" in aviso or "'post_it_rosa'" in aviso:
+            lineas.append(f"  [!] perfil HSV: {aviso}")
     return lineas
 
 

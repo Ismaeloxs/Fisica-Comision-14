@@ -84,7 +84,7 @@ llm/herramientas.py         las funciones que el modelo puede llamar
 resultados/*.json           lo que produjo el pipeline determinista
 ```
 
-`llm/herramientas.py` no importa ningun SDK: las mismas ocho funciones las
+`llm/herramientas.py` no importa ningun SDK: las mismas nueve funciones las
 exponen los dos proveedores. Cambiar de proveedor es cambiar una variable de
 entorno.
 
@@ -109,11 +109,12 @@ se la invento y no hay que creerle.
 | `estado_del_proyecto` | Panorama: que mide bien y que esta roto |
 | `resumen_por_condicion` | Tabla principal: a, dispersion, angulo y mu dinamico |
 | `datos_del_laboratorio` | Lo que midio el Grupo 3: angulos, masas, calibracion |
+| `angulos_del_agente` | Lo que midio el agente en video (`angulos.json`): libros y angulo critico vs Grupo 3 |
 | `listar_corridas` | Las corridas con filtros, y cuales se descartaron |
 | `detalle_corrida` | Todos los numeros de un video |
 | `contrastar_deslizamiento` | La a medida contra el modelo de deslizamiento, con mu_d vs mu_e |
 | `inventario_videos` | Resolucion, fps real, duraciones |
-| `leer_documento` | hallazgos.md, correcciones.md, COMO_USARLO.md, arquitectura.md, README y los datos del laboratorio |
+| `leer_documento` | hallazgos.md, correcciones.md, COMO_USARLO.md, arquitectura.md, README, datos del laboratorio y angulos del agente |
 
 Agregar una herramienta es escribir una funcion en `llm/herramientas.py` y
 sumarla a la lista `HERRAMIENTAS` del final. El esquema que ve el modelo sale
@@ -135,8 +136,8 @@ Lo que **no** hace:
 - No mira los videos. No tiene vision: lee los resultados del pipeline. Si la
   pregunta es "¿se ve girar la tapa?", la respuesta hay que verla en la
   pestania Trayectoria, en la pestania Cuerpo libre o abriendo el video.
-- No corrige el pipeline solo. Puede decir que el tracker del jabon falla y por
-  que, pero arreglarlo es codigo.
+- No corrige el pipeline solo. Puede explicar que parte del seguimiento tiene
+  margen estrecho y por que, pero tocar umbrales o codigo se hace afuera.
 - No inventa los datos que faltan. Si una condicion no tiene corridas
   confiables, lo dice.
 
@@ -145,7 +146,7 @@ Lo que **no** hace:
 # El agente como servidor MCP
 
 Hay una segunda puerta a los mismos datos: `src/agente/mcp_servidor.py` publica
-las **mismas ocho herramientas** por [MCP](https://modelcontextprotocol.io), el
+las **mismas nueve herramientas** por [MCP](https://modelcontextprotocol.io), el
 protocolo con el que un cliente de IA (Claude Code, Claude Desktop, Gemini CLI)
 descubre y llama funciones de un programa local.
 
@@ -197,7 +198,7 @@ pide la lista de herramientas.
 
 ## Por que no hay definiciones de herramientas en ese archivo
 
-Las ocho salen de `llm/herramientas.py` y las instrucciones del servidor salen
+Las nueve salen de `llm/herramientas.py` y las instrucciones del servidor salen
 de `llm/base.SISTEMA`, sin copiarlas. Si `mcp_servidor.py` redeclarara las
 herramientas, serian **tres** lugares donde corregir un docstring, y el chat
 del visor y el cliente MCP podrian contestar cosas distintas sobre la misma

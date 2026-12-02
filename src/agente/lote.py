@@ -26,6 +26,7 @@ from typing import Any
 from uncertainties import ufloat
 
 import calidad
+import angulos_agente
 import fisica
 from inventario import CARPETA_VIDEOS, CONDICION_A_ANGULO, parsear_nombre
 from medir import FUENTE_ANGULOS_DEFAULT, analizar_corrida, angulos_para, resumen_dict
@@ -107,10 +108,12 @@ def agregar(
         if condicion == "angulo critico":
             entrada["aceleracion_media"] = None
             entrada["no_aplica"] = (
-                "El angulo critico no se analiza por aceleracion: el cuerpo recien "
-                "arranca a moverse y no hay tramo acelerado para ajustar. El mu "
-                "estatico de este objeto sale de la altura de inicio medida por el "
-                "Grupo 3, que esta en datos_del_laboratorio()."
+                "El angulo critico no se analiza por aceleracion en medir.py: la rampa "
+                "se levanta a mano hasta que el cuerpo apenas arranca y no hay tramo "
+                "uniformemente acelerado para ajustar. El mu estatico y theta_c de cada "
+                "objeto estan en global.json['objetos'] (medidos en video por "
+                "angulos_agente.py si fuente_angulos='agente', o derivados de la altura "
+                "del Grupo 3 si fuente_angulos='laboratorio')."
             )
             entrada["archivos_descartados"] = []
             condiciones.append(entrada)
@@ -174,17 +177,59 @@ def agregar(
 
         condiciones.append(entrada)
 
+    ag = angulos_agente.cargar() if fuente_angulos == "agente" else None
     objetos = {}
     for clave, obj in ref.objetos.items():
-        mu_e = ref.mu_estatico(clave)
+        _, _, mu_e, fuente_mu_e = angulos_para(
+            ref, None, obj.nombre, "angulo critico", fuente_angulos
+        )
+        tc = ag.angulo_critico_rad(obj.nombre) if ag is not None else None
+        if tc is None:
+            tc = obj.angulo_critico(ref.hipotenusa_cm)
+
+        # Regresion global de mu_d sobre los angulos confiables de este material
+        pares = []
+        for c in condiciones:
+            if (
+                c["objeto"] == obj.nombre
+                and c["aceleracion_media"] is not None
+                and "angulo_grados" in c
+            ):
+                th = ufloat(
+                    math.radians(c["angulo_grados"][0]),
+                    math.radians(c["angulo_grados"][1]),
+                )
+                a = ufloat(c["aceleracion_media"], c["error_de_la_media"])
+                pares.append((th, a))
+
+        reg_dict = None
+        if len(pares) >= 2:
+            try:
+                reg = fisica.regresion_mu(pares)
+                reg_dict = {
+                    "mu": [reg.mu.n, reg.mu.s],
+                    "n_angulos": reg.n_angulos,
+                    "chi2_reducido": reg.chi2_reducido,
+                    "ordenada_libre": (
+                        [reg.ordenada_libre.n, reg.ordenada_libre.s]
+                        if reg.ordenada_libre is not None
+                        else None
+                    ),
+                    "puntos": reg.puntos,
+                }
+            except ValueError:
+                reg_dict = None
+
         objetos[obj.nombre] = {
             "clave": clave,
             "masa_kg": [obj.masa_kg.n, obj.masa_kg.s],
             "mu_estatico": [mu_e.n, mu_e.s],
             "angulo_critico_grados": [
-                math.degrees(obj.angulo_critico(ref.hipotenusa_cm).n),
-                math.degrees(obj.angulo_critico(ref.hipotenusa_cm).s),
+                math.degrees(tc.n),
+                math.degrees(tc.s),
             ],
+            "fuente_mu_estatico": fuente_mu_e,
+            "mu_d_regresion": reg_dict,
         }
 
     return {
@@ -198,6 +243,68 @@ def agregar(
             "ventana_corta": sum(1 for f in filas if f.get("ventana_corta")),
         },
     }
+
+
+def graficar_regresion(glob: dict[str, Any], destino: Path) -> Path | None:
+    """Figura central del informe: g*sen(theta) - a vs g*cos(theta) por material."""
+    con_reg = [
+        (nombre, o["mu_d_regresion"])
+        for nombre, o in glob.get("objetos", {}).items()
+        if o.get("mu_d_regresion")
+    ]
+    if not con_reg:
+        return None
+
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    colores = {"tapa": "#2563cb", "esponja": "#2a9d8f", "jabon": "#d1495b"}
+    fig, eje = plt.subplots(figsize=(8.5, 5.2))
+    eje.set_facecolor("white")
+    eje.grid(alpha=0.3)
+
+    x_max = 0.0
+    for nombre, reg in con_reg:
+        color = colores.get(nombre, "#444444")
+        xs = [p["x_g_cos"][0] for p in reg["puntos"]]
+        sxs = [p["x_g_cos"][1] for p in reg["puntos"]]
+        ys = [p["y_g_sen_menos_a"][0] for p in reg["puntos"]]
+        sys = [p["y_g_sen_menos_a"][1] for p in reg["puntos"]]
+        x_max = max(x_max, max(xs))
+        mu_n, mu_s = reg["mu"]
+        eje.errorbar(
+            xs,
+            ys,
+            xerr=sxs,
+            yerr=sys,
+            fmt="o",
+            color=color,
+            capsize=4,
+            markersize=6,
+            label=(
+                f"{nombre}: μ_d = {mu_n:.4f} ± {mu_s:.4f} "
+                f"(n={reg['n_angulos']}, χ²_red={reg['chi2_reducido']:.2f})"
+            ),
+        )
+        xr = [0.0, max(xs) * 1.06]
+        eje.plot(xr, [mu_n * x for x in xr], "-", color=color, linewidth=1.6, alpha=0.85)
+
+    eje.set_xlim(0.0, x_max * 1.08)
+    eje.set_ylim(bottom=0.0)
+    eje.set_xlabel("g · cos(θ)  [m/s²]")
+    eje.set_ylabel("g · sen(θ) − a  [m/s²]")
+    eje.set_title(
+        f"Regresión lineal de μ_d por material (ángulos: {glob.get('fuente_angulos', '?')})",
+        fontsize=11,
+    )
+    eje.legend(fontsize=8.5, framealpha=0.92, loc="upper left")
+    fig.tight_layout()
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(destino, dpi=130)
+    plt.close(fig)
+    return destino
 
 
 def main() -> None:
@@ -239,8 +346,23 @@ def main() -> None:
             )
         else:
             print(f"  {c['objeto']:8s} {c['condicion']:15s} sin datos confiables")
+    print("\nRegresion global de mu_d sobre los angulos:")
+    for nombre, o in glob["objetos"].items():
+        reg = o.get("mu_d_regresion")
+        if reg:
+            mu_n, mu_s = reg["mu"]
+            print(
+                f"  {nombre:8s} mu_d = {mu_n:.4f} +/- {mu_s:.4f} "
+                f"(n={reg['n_angulos']} angulos, chi2_red={reg['chi2_reducido']:.2f})"
+            )
+        else:
+            print(f"  {nombre:8s} menos de 2 angulos confiables")
+
+    grafico = graficar_regresion(glob, args.salida / "regresion_mu.png")
     print(f"\n-> {args.salida / 'corridas.json'}")
     print(f"-> {args.salida / 'global.json'}")
+    if grafico:
+        print(f"-> {grafico}")
 
 
 if __name__ == "__main__":

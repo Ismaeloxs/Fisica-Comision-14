@@ -23,7 +23,9 @@ from typing import Any
 
 import fisica
 from inventario import CONDICIONES, OBJETOS
+from referencia import cargar as cargar_referencia
 from rutas import (
+    ARCHIVO_ANGULOS,
     ARCHIVO_CORRIDAS,
     ARCHIVO_GLOBAL,
     ARCHIVO_INVENTARIO_JSON,
@@ -47,6 +49,7 @@ CONDICIONES_VALIDAS = CONDICIONES
 DOCUMENTOS = {
     **DOCUMENTO,
     "datos_laboratorio": ARCHIVO_REFERENCIA,
+    "angulos_agente": ARCHIVO_ANGULOS,
 }
 
 
@@ -138,14 +141,19 @@ def estado_del_proyecto() -> dict:
 
     return {
         "disponible": True,
+        "fuente_angulos": g.get("fuente_angulos"),
         "totales": g["totales"],
         "por_condicion": por_condicion,
         "motivos_de_descarte": errores,
         "limitaciones_conocidas": [
-            "El seguimiento del jabon por umbral de color no funciona: es crema "
-            "palido sobre pared blanca y regla de madera.",
-            "A 2 libros el cuerpo recorre pocos centimetros y quedan pocos puntos "
-            "para el ajuste.",
+            "El rango HSV del jabon es estrecho y coincide en tono con la regla de "
+            "madera y la pared: requiere la guarda de recorrido minimo para no "
+            "engancharse al fondo, y en 4 libros deja algunas ventanas cortas.",
+            "El rango HSV de seguimiento de la esponja entregado por el Grupo 3 es "
+            "muy ancho en tono (H 4-148); se estabiliza reconstruyendo el centro de "
+            "masa de la silueta convexa.",
+            "A 2 libros los objetos casi no aceleran (esponja y jabon quedan cerca "
+            "de 0.01-0.03 m/s^2) y la dispersion relativa es alta.",
             "El sigma de posicion se mide con el cuerpo quieto y subestima el error "
             "en movimiento (hay desenfoque). El chi2 reducido sale alto por eso.",
             "La escala px/cm sale del papel rosa de 7,5 cm. El control contra la "
@@ -160,9 +168,11 @@ def resumen_por_condicion(objeto: str | None = None) -> dict:
 
     Es la tabla principal de resultados. Incluye, por cada condicion con datos:
     la aceleracion media, el error de la media, la dispersion entre
-    repeticiones, el angulo del plano y el mu dinamico que sale de la
-    cinematica. El cuerpo desliza (la rodadura esta descartada, ver
-    hallazgos.md seccion 4), asi que ese mu es el coeficiente dinamico.
+    repeticiones, el angulo del plano y el mu dinamico por condicion. Ademas,
+    en `objetos[nombre]["mu_d_regresion"]` incluye el **mu dinamico global por
+    regresion lineal sobre varios angulos** (g*sen(theta) - a = mu * g*cos(theta))
+    con su incerteza y chi2 reducido. El cuerpo desliza (la rodadura esta
+    descartada, ver hallazgos.md seccion 4).
 
     Args:
         objeto: filtra por un objeto ("tapa", "esponja" o "jabon"). Si se omite, devuelve todos.
@@ -194,12 +204,17 @@ def resumen_por_condicion(objeto: str | None = None) -> dict:
                     else None
                 ),
                 "angulo_grados": _vu(c.get("angulo_grados")),
+                "fuente_theta": c.get("fuente_theta"),
                 "mu_d_si_desliza": _vu(c.get("mu_d_si_desliza")),
                 "descartadas": c["archivos_descartados"],
                 "no_aplica": c.get("no_aplica"),
             }
         )
-    return {"condiciones": salida, "objetos": g["objetos"]}
+    return {
+        "fuente_angulos": g.get("fuente_angulos"),
+        "condiciones": salida,
+        "objetos": g["objetos"],
+    }
 
 
 def datos_del_laboratorio() -> dict:
@@ -211,11 +226,7 @@ def datos_del_laboratorio() -> dict:
     de calibracion espacial.
     """
     ref = _leer_json(ARCHIVO_REFERENCIA)
-    g = None
-    try:
-        g = _global()
-    except FaltanDatos:
-        pass
+    ref_calc = cargar_referencia(ARCHIVO_REFERENCIA)
 
     hip = ref["geometria"]["hipotenusa_cm"]
     angulos = {}
@@ -226,6 +237,15 @@ def datos_del_laboratorio() -> dict:
             "descripcion": a["descripcion"],
             "altura_cm": a["altura_cm"],
             "grados": round(math.degrees(math.asin(a["altura_cm"] / hip)), 4),
+        }
+
+    mu_lab = {}
+    for clave, obj in ref_calc.objetos.items():
+        mu_e = ref_calc.mu_estatico(clave)
+        tc = obj.angulo_critico(ref_calc.hipotenusa_cm)
+        mu_lab[obj.nombre] = {
+            "mu_estatico": _vu([mu_e.n, mu_e.s]),
+            "angulo_critico_grados": _vu([math.degrees(tc.n), math.degrees(tc.s)]),
         }
 
     return {
@@ -243,8 +263,66 @@ def datos_del_laboratorio() -> dict:
             }
             for o in ref["objetos"].values()
         },
-        "mu_estatico_derivado": (g or {}).get("objetos"),
+        "mu_estatico_derivado": mu_lab,
         "criterio_de_incertezas": ref["sigmas_asumidos"],
+    }
+
+
+def angulos_del_agente() -> dict:
+    """Angulos del plano y angulos criticos medidos en video por el agente (angulos.json).
+
+    Contrasta lo que midio automaticamente el agente sobre el canto de madera de
+    la rampa (corregido por el giro de camara del termo) contra lo que midio a
+    mano el Grupo 3 con la regla. Incluye tanto los 45 videos con libros (2, 3 y
+    4 libros) como los 16 videos de angulo critico (tapa, esponja y jabon), con
+    su mu_e = tan(theta_c) y el criterio de arranque detectado.
+    """
+    if not ARCHIVO_ANGULOS.is_file():
+        raise FaltanDatos(
+            f"Falta {_mostrar(ARCHIVO_ANGULOS)}. Hay que correr primero: "
+            f"python src/agente/angulos_agente.py"
+        )
+    datos = json.loads(ARCHIVO_ANGULOS.read_text(encoding="utf-8"))
+    condiciones = {}
+    for nombre, c in datos.get("condiciones", {}).items():
+        condiciones[nombre] = {
+            "theta_agente_grados": _vu([c["theta_grados"], c["sigma_grados"]]),
+            "theta_regla_grupo3_grados": round(c["regla_grupo3_grados"], 4),
+            "diferencia_grados": round(c["theta_grados"] - c["regla_grupo3_grados"], 4),
+            "n_videos": c["n"],
+        }
+    criticos = {}
+    for objeto, c in datos.get("criticos", {}).items():
+        if c.get("fuente") == "agente":
+            th_rad = math.radians(c["theta_c_grados"])
+            sig_rad = math.radians(c["sigma_grados"])
+            sigma_mu = sig_rad / (math.cos(th_rad) ** 2)
+            criticos[objeto] = {
+                "fuente": "agente",
+                "criterio": c.get("criterio"),
+                "theta_c_agente_grados": _vu([c["theta_c_grados"], c["sigma_grados"]]),
+                "dispersion_grados": round(c["dispersion_grados"], 4),
+                "mu_estatico_agente": _vu([c["mu_e"], sigma_mu]),
+                "theta_c_grupo3_grados": _vu(
+                    [c["theta_c_grupo3_grados"], c["sigma_grupo3_grados"]]
+                ),
+                "diferencia_grados": round(
+                    c["theta_c_grados"] - c["theta_c_grupo3_grados"], 4
+                ),
+                "n_videos": c["n"],
+            }
+        else:
+            criticos[objeto] = {
+                "fuente": c.get("fuente"),
+                "motivo": c.get("motivo"),
+                "theta_c_grupo3_grados": _vu(
+                    [c["theta_c_grupo3_grados"], c["sigma_grupo3_grados"]]
+                ),
+            }
+    return {
+        "generado": datos.get("_generado"),
+        "condiciones_con_libros": condiciones,
+        "angulos_criticos": criticos,
     }
 
 
@@ -368,7 +446,9 @@ def contrastar_deslizamiento(objeto: str, condicion: str) -> dict:
     return {
         "objeto": objeto,
         "condicion": condicion,
+        "fuente_angulos": g.get("fuente_angulos"),
         "angulo_grados": _vu(c["angulo_grados"]),
+        "fuente_theta": c.get("fuente_theta"),
         "aceleracion_medida_m_s2": _vu([a, sigma_a]),
         "n_corridas": c["n_confiables"],
         "modelo": "deslizamiento: a = g (sen(theta) - mu cos(theta))",
@@ -378,6 +458,7 @@ def contrastar_deslizamiento(objeto: str, condicion: str) -> dict:
         ),
         "mu_dinamico": mu_d,
         "mu_estatico_medido": _vu(mu_e),
+        "fuente_mu_estatico": g["objetos"].get(objeto, {}).get("fuente_mu_estatico"),
         "contradiccion": contradiccion,
         "nota_rodadura": (
             "La hipotesis de rodadura sin deslizar se verifico y quedo "
@@ -436,8 +517,8 @@ def leer_documento(nombre: str) -> dict:
     documentadas o la consigna, no sobre numeros.
 
     Args:
-        nombre: uno de "hallazgos", "correcciones", "como_usarlo", "readme",
-            "datos_laboratorio".
+        nombre: uno de "arquitectura", "hallazgos", "correcciones",
+            "como_usarlo", "readme", "datos_laboratorio", "angulos_agente".
     """
     nombre = nombre.strip().lower()
     if nombre not in DOCUMENTOS:
@@ -455,6 +536,7 @@ HERRAMIENTAS = [
     estado_del_proyecto,
     resumen_por_condicion,
     datos_del_laboratorio,
+    angulos_del_agente,
     listar_corridas,
     detalle_corrida,
     contrastar_deslizamiento,

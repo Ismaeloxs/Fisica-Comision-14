@@ -201,3 +201,52 @@ def test_la_normal_es_el_peso_por_coseno() -> None:
     f = fisica.cuerpo_libre(masa, THETA_4L, ufloat(2.0, 0.1))
     assert f.normal.n == pytest.approx(masa.n * G * math.cos(THETA_4L.n), rel=1e-6)
     assert f.peso.n == pytest.approx(masa.n * G, rel=1e-9)
+
+
+# --------------------------------------------------------------------------
+# REGRESION GLOBAL DE MU SOBRE VARIOS ANGULOS
+# --------------------------------------------------------------------------
+
+
+@pytest.mark.verde
+def test_regresion_mu_recupera_el_mu_exacto_sin_ruido() -> None:
+    """Con aceleraciones generadas por el modelo de deslizamiento, la pendiente
+    de Y = g sen(theta) - a vs X = g cos(theta) tiene que recuperar mu."""
+    angulos = [ufloat(math.radians(g), math.radians(0.2)) for g in (20.8, 23.7, 32.6)]
+    for mu_real in (0.18, 0.35, 0.52):
+        puntos = [(th, ufloat(fisica.aceleracion_deslizando(th, mu_real).n, 0.05)) for th in angulos]
+        reg = fisica.regresion_mu(puntos)
+        assert reg.mu.n == pytest.approx(mu_real, rel=1e-9)
+        assert reg.mu.s > 0
+        assert reg.n_angulos == 3
+        assert reg.chi2_reducido == pytest.approx(0.0, abs=1e-12)
+        assert reg.ordenada_libre is not None
+        assert reg.ordenada_libre.n == pytest.approx(0.0, abs=1e-9)
+
+
+@pytest.mark.rojo
+def test_regresion_mu_rechaza_menos_de_dos_angulos_distintos() -> None:
+    """Consigna: un mu obtenido de una sola medicion no sirve."""
+    with pytest.raises(ValueError, match="al menos 2 angulos"):
+        fisica.regresion_mu([(THETA_4L, ufloat(2.2, 0.1))])
+    with pytest.raises(ValueError, match="identicos"):
+        fisica.regresion_mu([(THETA_4L, ufloat(2.2, 0.1)), (THETA_4L, ufloat(2.1, 0.1))])
+
+
+@pytest.mark.amarillo
+def test_regresion_mu_escala_la_incerteza_cuando_hay_inconsistencia_entre_angulos() -> None:
+    """Si los puntos de distintos angulos no caen en una misma recta, chi2_red
+    sube y la incerteza de mu se agranda en vez de quedar falsamente chica."""
+    angulos = [ufloat(math.radians(g), math.radians(0.1)) for g in (20.8, 23.7, 32.6)]
+    consistentes = [
+        (th, ufloat(fisica.aceleracion_deslizando(th, 0.35).n, 0.02)) for th in angulos
+    ]
+    inconsistentes = [
+        (angulos[0], ufloat(fisica.aceleracion_deslizando(angulos[0], 0.30).n, 0.02)),
+        (angulos[1], ufloat(fisica.aceleracion_deslizando(angulos[1], 0.35).n, 0.02)),
+        (angulos[2], ufloat(fisica.aceleracion_deslizando(angulos[2], 0.45).n, 0.02)),
+    ]
+    r_ok = fisica.regresion_mu(consistentes)
+    r_mal = fisica.regresion_mu(inconsistentes)
+    assert r_mal.chi2_reducido > 5.0
+    assert r_mal.mu.s > r_ok.mu.s * 2.0

@@ -121,6 +121,45 @@ def test_el_agregado_incluye_los_tres_objetos_con_su_mu_estatico() -> None:
     assert set(g["objetos"]) == {"tapa", "esponja", "jabon"}
     for o in g["objetos"].values():
         assert o["mu_estatico"][0] > 0 and o["mu_estatico"][1] > 0
+    assert g["objetos"]["tapa"]["mu_d_regresion"] is None  # solo un angulo
+
+
+@pytest.mark.verde
+def test_el_agregado_calcula_regresion_de_mu_con_varios_angulos(tmp_path: Path) -> None:
+    filas = (
+        lote_de(4, objeto="tapa", condicion="4libros", aceleraciones=[2.1, 2.2, 2.3, 2.25])
+        + lote_de(4, objeto="tapa", condicion="3libros", aceleraciones=[1.2, 1.3, 1.25, 1.35])
+        + lote_de(4, objeto="tapa", condicion="2libros", aceleraciones=[0.4, 0.45, 0.5, 0.42])
+    )
+    g = lote.agregar(filas, fuente_angulos="agente")
+    reg = g["objetos"]["tapa"]["mu_d_regresion"]
+    assert reg is not None
+    assert reg["n_angulos"] == 3
+    assert 0.1 < reg["mu"][0] < 0.7 and reg["mu"][1] > 0
+    assert reg["ordenada_libre"] is not None
+    # tambien genera el grafico sin romper
+    png = lote.graficar_regresion(g, tmp_path / "regresion_mu.png")
+    assert png is not None and png.is_file() and png.stat().st_size > 1000
+
+
+@pytest.mark.verde
+def test_el_mu_estatico_del_agregado_respeta_la_fuente_de_angulos() -> None:
+    """Antes global.json['objetos'] quedaba fijo con el mu_e del laboratorio
+    incluso corriendo lote.py --angulos agente, contradiciendo el mu_e usado en
+    cada fila de corridas.json."""
+    import angulos_agente
+
+    if angulos_agente.cargar() is None:
+        pytest.skip("no hay datos/agente/angulos.json")
+
+    lab = lote.agregar(lote_de(5), fuente_angulos="laboratorio")
+    age = lote.agregar(lote_de(5), fuente_angulos="agente")
+    for nombre in ("tapa", "esponja", "jabon"):
+        assert lab["objetos"][nombre]["fuente_mu_estatico"].startswith("laboratorio")
+        assert age["objetos"][nombre]["fuente_mu_estatico"].startswith("agente")
+        assert lab["objetos"][nombre]["mu_estatico"][0] != pytest.approx(
+            age["objetos"][nombre]["mu_estatico"][0], abs=1e-3
+        )
 
 
 # --------------------------------------------------------------------------
