@@ -328,7 +328,7 @@ def analizar_corrida(
     except ValueError as e:
         raise ErrorMedicion(str(e)) from e
     areas = np.array([d.area_px for d in tray.detecciones], dtype=float)
-    i1, motivo_fin = fin_de_ventana(n_px, areas, i0, i1)
+    i1, motivo_fin = fin_de_ventana(n_px, areas, i0, i1, s=s_px)
 
     deriva = deriva_centro_de_masa(tray, cal.versor_rampa, i0, i1, FPS)
 

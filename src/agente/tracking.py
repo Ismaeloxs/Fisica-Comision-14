@@ -40,6 +40,7 @@ datos/referencia/hsv_grupo3.json, no se hardcodean aca.
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -345,26 +346,62 @@ MIN_PUNTOS_VENTANA = MIN_PUNTOS_AJUSTE
 
 
 def _fin_por_perpendicular(
-    n: np.ndarray, i0: int, i1: int, k_sigma: float = 6.0, n_base: int = 12, piso_px: float = 12.0
+    n: np.ndarray,
+    i0: int,
+    i1: int,
+    k_sigma: float = 6.0,
+    n_base: int = 12,
+    piso_px: float = 12.0,
+    s: np.ndarray | None = None,
+    max_desalineacion_deg: float = 5.0,
 ) -> tuple[int, str]:
     """Fin de ventana por despegue del eje de la rampa.
 
-    Mientras desliza, la distancia del centro de masa al eje de la rampa es
-    constante (es media altura del cuerpo). Cuando cae a la mesa, se despega.
+    Mientras desliza, el centro de masa sigue una recta en la imagen. Si se
+    pasa `s`, se ajusta esa recta sobre el tramo inicial (acotando la pendiente
+    a ±5 grados) para descontar la pequena desalineacion de 1-2 grados entre el
+    papel rosa y la direccion real de bajada en proyeccion 2D; asi solo dispara
+    cuando la trayectoria quiebra de verdad al dejar la rampa.
 
     Piso absoluto: con el cuerpo casi quieto la dispersion perpendicular es de
     decimas de pixel, y k_sigma veces eso dispara con cualquier deriva normal
     del centroide. Despegarse de la rampa significa varios pixeles.
     """
-    tramo = n[i0 : min(i0 + n_base, i1)]
-    if len(tramo) < 4:
+    fin_base = min(i0 + n_base, i1)
+    if s is not None:
+        # Si en los primeros n_base cuadros el cuerpo apenas se movio, extender
+        # el tramo de ajuste hasta ~120 px de avance (con tope en 1/3 de ventana)
+        # para que la pendiente n(s) este bien condicionada.
+        tope_base = min(i1, i0 + max(n_base, (i1 - i0) // 3))
+        while fin_base < tope_base and (s[fin_base - 1] - s[i0]) < 120.0:
+            fin_base += 1
+
+    tramo_n = n[i0:fin_base]
+    if len(tramo_n) < 4:
         return i1, "sin datos para el control perpendicular"
-    base = float(np.median(tramo))
-    sigma = float(np.std(tramo, ddof=1)) or 1.0
-    umbral = max(k_sigma * sigma, piso_px)
+
+    base = float(np.median(tramo_n[:n_base]))
+    sigma_base = float(np.std(tramo_n[:n_base], ddof=1)) or 1.0
+    umbral_base = max(k_sigma * sigma_base, piso_px)
+
+    if s is not None and (s[fin_base - 1] - s[i0]) >= 40.0:
+        tramo_s = s[i0:fin_base]
+        m, b = np.polyfit(tramo_s, tramo_n, 1)
+        lim_m = math.tan(math.radians(max_desalineacion_deg))
+        if abs(m) > lim_m:
+            m = math.copysign(lim_m, m)
+            b = float(np.median(tramo_n - m * tramo_s))
+        residuo_base = tramo_n - (m * tramo_s + b)
+        sigma = float(np.std(residuo_base, ddof=1)) or 1.0
+        umbral = max(k_sigma * sigma, piso_px)
+        for k in range(fin_base, i1):
+            if abs(n[k] - base) > umbral_base and abs(n[k] - (m * s[k] + b)) > umbral:
+                return k - 2, f"se despega del eje de la rampa en el indice {k} ({umbral:.1f} px)"
+        return i1, "no se despega del eje"
+
     for k in range(i0 + n_base, i1):
-        if abs(n[k] - base) > umbral:
-            return k - 2, f"se despega del eje de la rampa en el indice {k} ({umbral:.1f} px)"
+        if abs(n[k] - base) > umbral_base:
+            return k - 2, f"se despega del eje de la rampa en el indice {k} ({umbral_base:.1f} px)"
     return i1, "no se despega del eje"
 
 
@@ -375,8 +412,9 @@ def _fin_por_area(
 
     Mientras el cuerpo desliza sobre la rampa, su silueta es la misma: el area
     es practicamente constante. Cuando llega al borde se tumba y muestra otra
-    cara, y el area salta de golpe (en Tapa 4Libros Video1, de ~3600 a ~5200 px
-    en cuatro cuadros). Es la senal mas limpia del final del deslizamiento.
+    cara (el area salta por arriba), o cae por el borde ocultandose de golpe
+    (caida brusca y sostenida > 25% respecto de los cuadros previos). Es la
+    senal mas limpia del final del deslizamiento.
 
     Este criterio ya existia en el proyecto pero estaba desconectado, y con
     razon: sobre el area CRUDA del umbral no servia, porque esa area variaba
@@ -391,17 +429,26 @@ def _fin_por_area(
     base = float(np.median(tramo))
     if base <= 0:
         return i1, "area de base nula"
+    sigma_area = float(np.std(tramo, ddof=1))
     for k in range(i0 + n_base, i1):
         if areas[k] > base * tolerancia:
             return k - 2, (
                 f"el area de la silueta salta {areas[k] / base:.2f}x en el indice {k}: "
                 f"el cuerpo se tumba al dejar la rampa"
             )
+        if k + 3 <= i1:
+            prev = float(np.median(areas[k - 12 : k - 2]))
+            caida_min = max(prev * 0.25, 5.0 * sigma_area)
+            if prev > 0 and np.all(areas[k : k + 3] < prev - caida_min):
+                return k - 2, (
+                    f"el area de la silueta cae bruscamente a {areas[k] / prev:.2f}x "
+                    f"en el indice {k}: el cuerpo deja la rampa"
+                )
     return i1, "el area de la silueta se mantiene"
 
 
 def fin_de_ventana(
-    n: np.ndarray, areas: np.ndarray, i0: int, i1: int
+    n: np.ndarray, areas: np.ndarray, i0: int, i1: int, s: np.ndarray | None = None
 ) -> tuple[int, str]:
     """Donde termina de verdad el deslizamiento sobre la rampa.
 
@@ -416,7 +463,7 @@ def fin_de_ventana(
     promedia el tramo acelerado con el tramo frenado.
     """
     candidatos = [
-        _fin_por_perpendicular(n, i0, i1),
+        _fin_por_perpendicular(n, i0, i1, s=s),
         _fin_por_area(areas, i0, i1),
     ]
     k, motivo = min(candidatos, key=lambda c: c[0])
